@@ -119,13 +119,20 @@ namespace Ashfall
         public static void RerollStageMap() => _mapRoll = default;
         static KeyValuePair<string, string> _mapRoll;
 
-        public static Sprite Get(string name)
+        public static Sprite Get(string name, bool silent = false)
         {
+            if (string.IsNullOrEmpty(name)) return null;
             if (_cache.TryGetValue(name, out var s)) return s;
             s = Resources.Load<Sprite>("Art/" + name);
-            if (s == null) Debug.LogWarning($"[Art] missing sprite {name}");
+            if (s == null && !silent) Debug.LogWarning($"[Art] missing sprite {name}");
             _cache[name] = s;
             return s;
+        }
+
+        public static Sprite GetWithFallback(string name, string fallback)
+        {
+            var s = Get(name, silent: true);
+            return s != null ? s : Get(fallback);
         }
 
         public static string UnitSprite(string unitId) => unitId.StartsWith("boss_") ? unitId :

@@ -22,6 +22,9 @@ namespace Ashfall
             var r = new System.Random(1);
             _clips["shot"] = Make(0.18f, (t, n) => n(r) * Env(t, 0.002f, 0.12f) * 0.9f + Sine(t, 120) * Env(t, 0.001f, 0.06f) * 0.6f);
             _clips["mg"] = Make(0.09f, (t, n) => n(r) * Env(t, 0.001f, 0.06f) * 0.7f);
+            _clips["shotgun"] = Make(0.26f, (t, n) => Lp(n(r), 0.16f) * Env(t, 0.002f, 0.22f) * 1.5f + Sine(t, 85 * (1 - t * 2f)) * Env(t, 0.001f, 0.1f) * 0.9f);
+            _clips["arc"] = Make(0.22f, (t, n) => (Mathf.Sign(Mathf.Sin(t * Mathf.PI * 2 * (880 + Mathf.Sin(t * 140) * 320))) * 0.28f + n(r) * 0.35f) * Env(t, 0.002f, 0.18f));
+            _clips["laser"] = Make(0.2f, (t, n) => (Sine(t, 420 + Mathf.Sin(t * 60) * 90) * 0.45f + Sine(t, 840) * 0.2f) * Env(t, 0.005f, 0.16f));
             _clips["hit"] = Make(0.16f, (t, n) => Lp(n(r), 0.25f) * Env(t, 0.001f, 0.1f) + Sine(t, 70 + 40 * (1 - t * 6)) * Env(t, 0.001f, 0.12f) * 0.8f);
             _clips["slash"] = Make(0.22f, (t, n) => n(r) * Env(t, 0.03f, 0.15f) * 0.5f * Mathf.Sin(t * 30));
             _clips["boom"] = Make(1.4f, (t, n) => Lp(n(r), 0.06f) * Env(t, 0.003f, 1.2f) * 2.2f + Sine(t, 45 * (1 - t * 0.4f)) * Env(t, 0.005f, 0.8f) * 1.2f);

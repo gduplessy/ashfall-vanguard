@@ -14,7 +14,7 @@ namespace Ashfall
         {
             public Transform T; public SpriteRenderer Sr;
             public Vector2 Vel; public float Life, Max, Grav, Drag, RotVel, S0, S1;
-            public Color C0, C1; public bool Active; public bool Stretch;
+            public Color C0, C1; public bool Active; public bool Stretch; public bool CustomScale;
         }
 
         class L { public Light2D Light; public float Life, Max, I0; public bool Active; }
@@ -71,7 +71,7 @@ namespace Ashfall
                 if (!c.Active) { p = c; _next = (_next + i + 1) % PoolSize; break; }
             }
             if (p == null) { p = _ps[_next]; _next = (_next + 1) % PoolSize; } // steal oldest-ish
-            p.Active = true; p.Stretch = false;
+            p.Active = true; p.Stretch = false; p.CustomScale = false;
             p.T.gameObject.SetActive(true);
             p.T.position = new Vector3(pos.x, pos.y, 0);
             p.T.rotation = Quaternion.Euler(0, 0, rot);
@@ -106,7 +106,7 @@ namespace Ashfall
                 else
                 {
                     if (p.RotVel != 0) p.T.Rotate(0, 0, p.RotVel * dt);
-                    p.T.localScale = Vector3.one * Mathf.Lerp(p.S0, p.S1, k);
+                    if (!p.CustomScale) p.T.localScale = Vector3.one * Mathf.Lerp(p.S0, p.S1, k);
                 }
                 p.Sr.color = Color.Lerp(p.C0, p.C1, k);
             }
@@ -170,6 +170,7 @@ namespace Ashfall
         {
             float ang = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
             var p = Spawn(Art.Streak, Art.AdditiveHot, pos + dir * 0.15f, Vector2.zero, 0.07f, new Color(1, 0.8f, 0.4f), new Color(1, 0.4f, 0.1f, 0), 0.6f, 0.4f, 31000, 0, 0, ang);
+            p.CustomScale = true;
             p.T.localScale = new Vector3(0.7f, 0.25f, 1);
             Spawn(Art.Glow, Art.Additive, pos, Vector2.zero, 0.08f, new Color(1, 0.7f, 0.3f), new Color(1, 0.3f, 0, 0), 0.7f, 0.3f, 31000);
         }
@@ -258,6 +259,38 @@ namespace Ashfall
             float life = Random.Range(0.28f, 0.4f);
             var c = Color.Lerp(new Color(1, 0.55f, 0.15f), new Color(1, 0.9f, 0.45f), Random.value);
             Spawn(Art.Smoke, Art.AdditiveHot, from, (to - from) / life, life, c, new Color(0.7f, 0.08f, 0, 0), 0.25f, 0.9f, 31000, -1.5f, 0.6f, Random.Range(0, 360), Random.Range(-200, 200));
+        }
+
+        public void LightningArc(Vector2 from, Vector2 to, Color c)
+        {
+            const int segs = 4;
+            Vector2 prev = from;
+            Vector2 dir = to - from;
+            Vector2 perp = dir.sqrMagnitude > 0.001f ? new Vector2(-dir.y, dir.x).normalized : Vector2.right;
+            for (int i = 1; i <= segs; i++)
+            {
+                float t = i / (float)segs;
+                Vector2 next = i == segs ? to : Vector2.Lerp(from, to, t) + perp * Random.Range(-0.35f, 0.35f);
+                Vector2 d = next - prev;
+                float len = Mathf.Max(0.05f, d.magnitude);
+                float ang = Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg;
+                var p = Spawn(Art.Streak, Art.AdditiveHot, (prev + next) * 0.5f, Vector2.zero, 0.12f, c, new Color(c.r, c.g, c.b, 0), 1f, 1f, 31400, 0, 0, ang);
+                p.CustomScale = true;
+                p.T.localScale = new Vector3(len * 1.15f, 0.22f, 1);
+                prev = next;
+            }
+            Glow(to, c, 0.9f, 0.14f);
+        }
+
+        public void Beam(Vector2 from, float height, float width, Color c)
+        {
+            var center = from + new Vector2(0, height * 0.5f);
+            var p = Spawn(Art.Streak, Art.AdditiveHot, center, Vector2.zero, 0.08f, c, new Color(c.r, c.g, c.b, 0), 1f, 1f, 31350, 0, 0, 90f);
+            p.CustomScale = true;
+            p.T.localScale = new Vector3(height, width, 1);
+            var core = Spawn(Art.Streak, Art.AdditiveHot, center, Vector2.zero, 0.06f, Color.white, new Color(1, 1, 1, 0), 1f, 1f, 31360, 0, 0, 90f);
+            core.CustomScale = true;
+            core.T.localScale = new Vector3(height, width * 0.38f, 1);
         }
 
         public void Debris(Vector2 pos, Color c)

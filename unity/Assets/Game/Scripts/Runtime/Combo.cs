@@ -14,6 +14,9 @@ namespace Ashfall
         public int Best { get; private set; }
         /// <summary>Reward multiplier: +2.5% per chained kill, capped at x2.</summary>
         public float Mult => 1f + Mathf.Min(Count, 40) * 0.025f;
+        public bool Overdrive => Count >= 25;
+        public float FireRateBonus => Count >= 50 ? 1.35f : Count >= 25 ? 1.20f : 1f;
+        public System.Action<string, Color> OnMilestone;
 
         const int ShowAt = 3;
         static readonly (int at, string name, Color col)[] Tiers =
@@ -72,6 +75,8 @@ namespace Ashfall
                 _tier = t; _pop = 1.8f;
                 Sfx.I.Play("combo", 0.7f, 0, 0.1f);
                 CameraRig.I.Shake(0.15f + t * 0.08f);
+                if (Count >= 25 && Tiers[t].at == 25) OnMilestone?.Invoke("OVERDRIVE! +20% ROF", Tiers[t].col);
+                else if (Count >= 50 && Tiers[t].at == 50) OnMilestone?.Invoke("MASSACRE! +35% ROF", Tiers[t].col);
             }
             else if (Count >= ShowAt && Count % 5 == 0) Sfx.I.Play("ui", 0.35f, 0.05f);
             return Mult;
@@ -96,7 +101,7 @@ namespace Ashfall
             _label.color = _tier >= 0 ? col : Art.Orange;
             _timer.fillAmount = Mathf.Clamp01(_left / _window);
             _timer.color = _left < 0.8f ? Art.Red : col;
-            _bonus.text = $"KILL REWARDS x{Mult:0.0#}";
+            _bonus.text = Overdrive ? $"OVERDRIVE ROF x{FireRateBonus:0.00} · REWARD x{Mult:0.0#}" : $"KILL REWARDS x{Mult:0.0#}";
             _pop = Mathf.Max(0, _pop - dt * 5);
             float shake = _left < 0.8f ? Mathf.Sin(Time.time * 40) * 0.03f : 0;
             _rt.localScale = Vector3.one * (1 + _pop * 0.18f);

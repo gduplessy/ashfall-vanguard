@@ -26,20 +26,35 @@ namespace Ashfall
         const float ScrollSpeed = 2.7f;
         const int MaxFigures = 60;
 
+        public enum WeaponMode { Standard, Shotgun, Rail, Grenade, Arc, Flame, Minigun, Beam }
+
         public struct Weapon
         {
-            public string Name, Icon; public float Dps, Speed, Range, Splash, Shots; public int Pierce; public Color Col; public bool Flame;
+            public string Name, Icon, FallbackIcon;
+            public int Tier;
+            public WeaponMode Mode;
+            public float Dps, Speed, Range, Splash, Shots, SpreadDeg, Knockback;
+            public int Pierce, Pellets, ChainCount;
+            public Color Col;
+            public bool Flame => Mode == WeaponMode.Flame;
         }
 
         public static readonly Weapon[] Weapons =
         {
-            new Weapon { Name = "Pistol", Icon = "icon_pistol", Dps = 2.9f, Speed = 24, Range = 11.5f, Shots = 2.6f, Pierce = 0, Col = new Color(1f, 0.85f, 0.5f) },
-            new Weapon { Name = "Rifle", Icon = "icon_rifle", Dps = 4.5f, Speed = 30, Range = 14, Shots = 3.4f, Pierce = 0, Col = new Color(1f, 0.8f, 0.45f) },
-            new Weapon { Name = "SMG", Icon = "icon_smg", Dps = 6.4f, Speed = 30, Range = 13, Shots = 6f, Pierce = 0, Col = new Color(1f, 0.9f, 0.5f) },
-            new Weapon { Name = "Machine Gun", Icon = "icon_mg", Dps = 8.8f, Speed = 34, Range = 15, Shots = 8f, Pierce = 1, Col = new Color(1f, 0.6f, 0.25f) },
-            new Weapon { Name = "Rocket Launcher", Icon = "icon_rocket", Dps = 11f, Speed = 18, Range = 15, Shots = 1.4f, Splash = 1.9f, Pierce = 0, Col = new Color(1f, 0.55f, 0.2f) },
-            new Weapon { Name = "Flamethrower", Icon = "icon_flame", Dps = 14f, Speed = 0, Range = 5.6f, Shots = 0, Pierce = 99, Col = new Color(1f, 0.5f, 0.1f), Flame = true },
+            new Weapon { Name = "Pistol", Tier = 0, Mode = WeaponMode.Standard, Icon = "icon_pistol", FallbackIcon = "icon_pistol", Dps = 2.9f, Speed = 24, Range = 11.5f, Shots = 2.6f, Pierce = 0, Col = new Color(1f, 0.85f, 0.5f) },
+            new Weapon { Name = "Rifle", Tier = 1, Mode = WeaponMode.Standard, Icon = "icon_rifle", FallbackIcon = "icon_rifle", Dps = 4.6f, Speed = 30, Range = 14.5f, Shots = 3.4f, Pierce = 0, Col = new Color(1f, 0.8f, 0.45f) },
+            new Weapon { Name = "Trench Shotgun", Tier = 1, Mode = WeaponMode.Shotgun, Icon = "icon_shotgun", FallbackIcon = "icon_pistol", Dps = 5.4f, Speed = 26, Range = 9.5f, Shots = 1.9f, Pellets = 5, SpreadDeg = 28f, Knockback = 0.35f, Col = new Color(1f, 0.72f, 0.3f) },
+            new Weapon { Name = "SMG", Tier = 2, Mode = WeaponMode.Standard, Icon = "icon_smg", FallbackIcon = "icon_smg", Dps = 6.6f, Speed = 31, Range = 13, Shots = 6f, Pierce = 0, Col = new Color(1f, 0.9f, 0.5f) },
+            new Weapon { Name = "Rail Carbine", Tier = 2, Mode = WeaponMode.Rail, Icon = "icon_rail", FallbackIcon = "icon_rifle", Dps = 7.2f, Speed = 48, Range = 16.5f, Shots = 1.7f, Pierce = 4, Col = new Color(0.55f, 0.92f, 1f) },
+            new Weapon { Name = "Machine Gun", Tier = 3, Mode = WeaponMode.Standard, Icon = "icon_mg", FallbackIcon = "icon_mg", Dps = 9.0f, Speed = 34, Range = 15, Shots = 8f, Pierce = 1, Col = new Color(1f, 0.6f, 0.25f) },
+            new Weapon { Name = "Grenade Launcher", Tier = 3, Mode = WeaponMode.Grenade, Icon = "icon_grenade", FallbackIcon = "icon_rocket", Dps = 9.8f, Speed = 0, Range = 14.5f, Shots = 1.5f, Splash = 2.1f, Col = new Color(1f, 0.65f, 0.2f) },
+            new Weapon { Name = "Rocket Launcher", Tier = 4, Mode = WeaponMode.Standard, Icon = "icon_rocket", FallbackIcon = "icon_rocket", Dps = 11.5f, Speed = 19, Range = 15.5f, Shots = 1.4f, Splash = 2.2f, Pierce = 0, Col = new Color(1f, 0.55f, 0.2f) },
+            new Weapon { Name = "Arc Coil", Tier = 4, Mode = WeaponMode.Arc, Icon = "icon_arc", FallbackIcon = "icon_energy", Dps = 11.8f, Speed = 0, Range = 13.5f, Shots = 2.5f, ChainCount = 3, Col = new Color(0.35f, 0.95f, 1f) },
+            new Weapon { Name = "Flamethrower", Tier = 5, Mode = WeaponMode.Flame, Icon = "icon_flame", FallbackIcon = "icon_flame", Dps = 14.5f, Speed = 0, Range = 6.2f, Shots = 0, Pierce = 99, Col = new Color(1f, 0.5f, 0.1f) },
+            new Weapon { Name = "Rotary Minigun", Tier = 5, Mode = WeaponMode.Minigun, Icon = "icon_minigun", FallbackIcon = "icon_mg", Dps = 12.5f, Speed = 38, Range = 15.5f, Shots = 9f, Pierce = 1, Col = new Color(1f, 0.78f, 0.35f) },
+            new Weapon { Name = "Plasma Beam", Tier = 6, Mode = WeaponMode.Beam, Icon = "icon_beam", FallbackIcon = "icon_energy", Dps = 18.5f, Speed = 0, Range = 16.5f, Shots = 0, Pierce = 99, Col = new Color(1f, 0.85f, 0.45f) },
         };
+        const int MaxWeaponTier = 6;
 
         enum Reward { Weapon, FireRate, Damage, Armor, Range, Soldiers, Energy }
 
@@ -60,10 +75,10 @@ namespace Ashfall
             public string Kind; public Transform T; public SpriteRenderer Sr, Shadow; public float Hp, MaxHp, Walk, Weight, Radius, Height, Phase, Flash, SpitT;
             public bool Boss; public float BossState;
         }
-        class Crate { public Transform T; public SpriteRenderer Sr; public TextMeshPro Label; public float Hp, MaxHp; public Reward Reward; public float Flash; }
+        class Crate { public Transform T; public SpriteRenderer Sr; public TextMeshPro Label; public float Hp, MaxHp; public Reward Reward; public int WeaponIndex = -1; public float Flash; }
         class GateHalf { public SpriteRenderer Panel; public TextMeshPro Text; public char Op; public int Value; public float Acc; public float X0, X1; }
         class Gate { public Transform T; public GateHalf L, R; public bool Used; }
-        class Bullet { public Transform T; public SpriteRenderer Sr; public Vector2 Vel; public float Dmg, Life; public int Pierce; public float Splash; public bool Active; public HashSet<object> Hit = new HashSet<object>(); }
+        class Bullet { public Transform T; public SpriteRenderer Sr; public Vector2 Vel; public float Dmg, Life; public int Pierce; public float Splash, Knockback; public bool Active; public HashSet<object> Hit = new HashSet<object>(); }
         class Spit { public Vector2 From, To; public float T, Dur; public bool Done; }
 
         readonly List<Zombie> _zombies = new List<Zombie>();
@@ -86,10 +101,10 @@ namespace Ashfall
         Vector2 _targetPos, _dragStartPointer, _dragStartSquad; bool _dragging;
         float _firewallY;
         float _soldiers, _startSoldiers, _peak;
-        int _weapon;
+        int _weapon, _weaponTierSpawned;
         float _fireRate = 1, _damage = 1, _range = 1, _armor = 0, _baseDmg = 1;
-        float _fireAcc, _flameAcc;
-        float _warcryT, _shieldT, _firewallT;
+        float _fireAcc, _flameAcc, _minigunSpin, _beamFxAcc;
+        float _warcryT, _shieldT, _firewallT, _frenzyT;
         int _kills, _killsShambler, _killsSpitter, _killsBrute;
         bool _bossSpawned, _bossDead, _over, _skip;
         Zombie _boss;
@@ -227,7 +242,7 @@ namespace Ashfall
             int L = _level.Level;
             float d = 14;
             int waveIdx = 0;
-            string[] pattern = { "wave", "weapon", "gate", "wave", "crates", "weapon", "wave", "gate", "weapon", "wave", "crates", "wave", "weapon", "gate", "wave", "weapon", "wave" };
+            string[] pattern = { "wave", "weapon", "gate", "wave", "crates", "weapon", "wave", "gate", "weapon", "wave", "crates", "weapon", "wave", "gate", "weapon", "wave", "weapon", "wave" };
             foreach (var p in pattern)
             {
                 float at = d;
@@ -295,31 +310,53 @@ namespace Ashfall
 
         void SpawnCrateRow(int L, bool weapon)
         {
-            int count = weapon ? 1 : RI(2, 4);
+            if (weapon)
+            {
+                _weaponTierSpawned = Mathf.Min(MaxWeaponTier, _weaponTierSpawned + 1);
+                if (_weaponTierSpawned < MaxWeaponTier)
+                {
+                    int wA = _weaponTierSpawned * 2 - 1;
+                    int wB = _weaponTierSpawned * 2;
+                    SpawnCrate(new Vector2(-1.75f, 13.5f), Reward.Weapon, 175, true, wA);
+                    SpawnCrate(new Vector2(1.75f, 13.5f), Reward.Weapon, 175, true, wB);
+                }
+                else
+                {
+                    SpawnCrate(new Vector2(0f, 13.5f), Reward.Weapon, 220, true, Weapons.Length - 1);
+                }
+                return;
+            }
+            int count = RI(2, 4);
             var pool = new List<Reward> { Reward.FireRate, Reward.Damage, Reward.Armor, Reward.Range, Reward.Soldiers, Reward.Energy };
             for (int i = 0; i < count; i++)
             {
                 float x = count == 1 ? R(-2.5f, 2.5f) : Mathf.Lerp(-RoadHalf + 1.2f, RoadHalf - 1.2f, count == 1 ? 0.5f : i / (float)(count - 1));
-                Reward rw = weapon ? Reward.Weapon : pool[RI(0, pool.Count)];
+                Reward rw = pool[RI(0, pool.Count)];
                 pool.Remove(rw);
-                SpawnCrate(new Vector2(x, 13.5f), rw, weapon ? 190 : 85, weapon);
+                SpawnCrate(new Vector2(x, 13.5f), rw, 85, false);
             }
         }
 
-        void SpawnCrate(Vector2 pos, Reward rw, float baseHp, bool weapon)
+        void SpawnCrate(Vector2 pos, Reward rw, float baseHp, bool weapon, int weaponIndex = -1)
         {
             var go = new GameObject("crate"); go.transform.SetParent(_world, false);
-            var c = new Crate { T = go.transform, Reward = rw };
-            c.MaxHp = c.Hp = baseHp * HpMult * (1 + _weapon * 0.15f);
+            var c = new Crate { T = go.transform, Reward = rw, WeaponIndex = weaponIndex };
+            c.MaxHp = c.Hp = baseHp * HpMult * (1 + Weapons[_weapon].Tier * 0.14f);
             c.Sr = go.AddComponent<SpriteRenderer>(); c.Sr.sharedMaterial = Art.Lit;
             c.Sr.sprite = Art.Get(weapon ? "crate_weapon" : "crate_supply") ?? Art.Rounded;
             float sc = 1.7f / Mathf.Max(0.01f, c.Sr.sprite.bounds.size.x);
             go.transform.localScale = Vector3.one * sc;
             // Reward icon floating above the crate.
-            string icon = rw == Reward.Weapon ? Weapons[Mathf.Min(_weapon + 1, Weapons.Length - 1)].Icon : RewardInfo[rw].icon;
+            Sprite iconSpr;
+            if (rw == Reward.Weapon)
+            {
+                int wi = weaponIndex >= 0 && weaponIndex < Weapons.Length ? weaponIndex : Mathf.Min(_weapon + 1, Weapons.Length - 1);
+                iconSpr = Art.GetWithFallback(Weapons[wi].Icon, Weapons[wi].FallbackIcon);
+            }
+            else iconSpr = Art.Get(RewardInfo[rw].icon);
             var ic = new GameObject("icon").AddComponent<SpriteRenderer>();
             ic.transform.SetParent(_world, false);
-            ic.sprite = Art.Get(icon) ?? Art.Circle; ic.sortingOrder = 30200;
+            ic.sprite = iconSpr ?? Art.Circle; ic.sortingOrder = 30200;
             ic.transform.localScale = Vector3.one * (1.1f / Mathf.Max(0.01f, ic.sprite.bounds.size.x));
             ic.gameObject.AddComponent<Follow>().Init(go.transform, new Vector3(0, 1.75f, 0), bob: true);
             var glow = new GameObject("glow").AddComponent<SpriteRenderer>();
@@ -327,6 +364,18 @@ namespace Ashfall
             glow.sprite = Art.Glow; glow.sharedMaterial = Art.Additive; glow.sortingOrder = 30199;
             glow.color = RewardInfo[rw].col * 0.6f;
             glow.transform.localScale = Vector3.one * (2.2f / ic.transform.localScale.x);
+            if (rw == Reward.Weapon && weaponIndex >= 0 && weaponIndex < Weapons.Length)
+            {
+                var wTag = new GameObject("wname").AddComponent<TextMeshPro>();
+                wTag.transform.SetParent(_world, false);
+                wTag.fontSize = 3.8f; wTag.fontStyle = FontStyles.Bold; wTag.alignment = TextAlignmentOptions.Center;
+                wTag.outlineWidth = 0.28f; wTag.outlineColor = new Color32(0, 0, 0, 255); wTag.sortingOrder = 30301;
+                wTag.textWrappingMode = TextWrappingModes.NoWrap;
+                wTag.color = Weapons[weaponIndex].Col;
+                wTag.text = Weapons[weaponIndex].Name.ToUpperInvariant();
+                wTag.gameObject.AddComponent<Follow>().Init(go.transform, new Vector3(0, 2.55f, 0), bob: true);
+                wTag.transform.SetParent(go.transform, true);
+            }
             c.Label = new GameObject("hp").AddComponent<TextMeshPro>();
             c.Label.transform.SetParent(_world, false);
             c.Label.fontSize = 5.5f; c.Label.fontStyle = FontStyles.Bold; c.Label.alignment = TextAlignmentOptions.Center;
@@ -351,6 +400,11 @@ namespace Ashfall
             var b = opts[RI(0, opts.Count)];
             if (a.Item1 == '-' && b.Item1 == '-') b = ('+', plus);
             if (a.Item1 == b.Item1 && a.Item2 == b.Item2) b = a.Item1 == 'x' ? ('+', plus) : ('x', mul);
+            if (_rng.NextDouble() < 0.22)
+            {
+                var special = _rng.Next(2) == 0 ? ('F', 8) : ('S', 4);
+                if (_rng.Next(2) == 0) a = special; else b = special;
+            }
             g.L = MakeHalf(go.transform, -RoadHalf, 0, a.Item1, a.Item2);
             g.R = MakeHalf(go.transform, 0, RoadHalf, b.Item1, b.Item2);
             _gates.Add(g);
@@ -380,11 +434,17 @@ namespace Ashfall
 
         void RefreshHalf(GateHalf h)
         {
-            bool good = h.Op != '-' && h.Value > 0;
-            var c = good ? new Color(0.2f, 0.55f, 1f) : new Color(1f, 0.2f, 0.15f);
+            Color c;
+            if (h.Op == 'F') { c = new Color(1f, 0.78f, 0.15f); h.Text.text = "FRENZY"; }
+            else if (h.Op == 'S') { c = new Color(0.25f, 0.85f, 1f); h.Text.text = "SHIELD"; }
+            else
+            {
+                bool good = h.Op != '-' && h.Value > 0;
+                c = good ? new Color(0.2f, 0.55f, 1f) : new Color(1f, 0.2f, 0.15f);
+                h.Text.text = h.Op == 'x' ? $"x{h.Value}" : h.Op == '+' ? $"+{h.Value}" : $"-{h.Value}";
+            }
             h.Panel.color = new Color(c.r, c.g, c.b, 0.35f);
             h.Panel.transform.GetChild(0).GetComponent<SpriteRenderer>().color = c;
-            h.Text.text = h.Op == 'x' ? $"x{h.Value}" : h.Op == '+' ? $"+{h.Value}" : $"-{h.Value}";
         }
 
         void SpawnBoss()
@@ -430,7 +490,7 @@ namespace Ashfall
             ScrollBg(scroll * dt);
             while (_script_i < _script.Count && _dist >= _script[_script_i].at) { _script[_script_i].spawn(); _script_i++; }
 
-            _warcryT -= dt; _shieldT -= dt; _firewallT -= dt;
+            _warcryT -= dt; _shieldT -= dt; _firewallT -= dt; _frenzyT -= dt;
             Fire(dt);
             UpdateBullets(dt);
             UpdateZombies(dt, scroll);
@@ -550,9 +610,19 @@ namespace Ashfall
         void Fire(float dt)
         {
             var w = Weapons[_weapon];
-            float fr = _fireRate * (_warcryT > 0 ? 2f : 1f);
+            float fr = _fireRate * (_warcryT > 0 ? 2f : 1f) * (_frenzyT > 0 ? 1.45f : 1f) * (_combo != null ? _combo.FireRateBonus : 1f);
+            if (w.Mode == WeaponMode.Minigun)
+            {
+                bool hasTarget = false;
+                float topCheck = _squadY + w.Range * _range;
+                for (int i = 0; i < _zombies.Count; i++) if (_zombies[i].Hp > 0 && _zombies[i].T.position.y <= topCheck && _zombies[i].T.position.y >= _squadY - 1f) { hasTarget = true; break; }
+                _minigunSpin = hasTarget ? Mathf.Min(1f, _minigunSpin + dt * 0.65f) : Mathf.Max(0f, _minigunSpin - dt * 0.9f);
+                fr *= 1f + 0.8f * _minigunSpin;
+            }
+            else _minigunSpin = 0f;
+
             float dps = Mathf.Max(1, _soldiers) * w.Dps * _damage * _baseDmg * fr;
-            if (w.Flame)
+            if (w.Mode == WeaponMode.Flame)
             {
                 if (_reticle) _reticle.enabled = false;
                 // Cone of fire in front of the squad: continuous damage to anything in range.
@@ -574,40 +644,151 @@ namespace Ashfall
                 Sfx.I.Play("spit", 0.15f, 0.3f, 0.12f);
                 return;
             }
+            if (w.Mode == WeaponMode.Beam)
+            {
+                if (_reticle) _reticle.enabled = false;
+                float range = w.Range * _range;
+                float top = _squadY + range;
+                float halfW = 0.85f + CrowdRadius * 0.25f;
+                _beamFxAcc += dt * 24f;
+                if (_beamFxAcc >= 1f)
+                {
+                    _beamFxAcc = 0f;
+                    Fx.I.Beam(SquadPos + Vector2.up * 0.8f, range, halfW * 1.4f, w.Col);
+                }
+                float per = dps * dt;
+                foreach (var z in _zombies) if (z.Hp > 0 && z.T.position.y < top && z.T.position.y > _squadY - 0.5f && Mathf.Abs(z.T.position.x - _squadX) < halfW + z.Radius) Damage(z, per, true);
+                foreach (var c in _crates) if (c.Hp > 0 && c.T.position.y < top && c.T.position.y > _squadY - 0.5f && Mathf.Abs(c.T.position.x - _squadX) < halfW + 0.7f) DamageCrate(c, per);
+                foreach (var g in _gates) if (!g.Used && g.T.position.y < top && g.T.position.y > _squadY - 0.5f) DamageGate(_squadX < 0 ? g.L : g.R, per);
+                Sfx.I.Play("laser", 0.18f, 0.08f, 0.14f);
+                return;
+            }
             if (_reticle) _reticle.enabled = true;
-            // Volley fire: every soldier shoots at once, all rounds converge on one focus point.
             _fireAcc = Mathf.Min(_fireAcc + w.Shots * fr * dt, 2f);
             if (_fireAcc < 1) return;
             _fireAcc -= 1;
             var focus = PickFocus(w.Range * _range);
             int vis = Mathf.Clamp(Mathf.CeilToInt(_soldiers), 1, MaxFigures);
-            int desired = w.Splash > 0 ? Mathf.Max(1, vis / 4) : Mathf.Min(vis, 18);
+            float volleyDmg = dps / (w.Shots * fr);
+
+            if (w.Mode == WeaponMode.Grenade)
+            {
+                int shells = Mathf.Clamp(vis / 8 + 1, 1, 4);
+                float each = volleyDmg / shells;
+                for (int s = 0; s < shells; s++)
+                {
+                    var from = _figPos[(s * 5) % vis] + Vector2.up * 0.8f;
+                    var to = focus + Random.insideUnitCircle * (shells > 1 ? 0.75f : 0.2f);
+                    float dur = Fx.I.Lob(from, to, w.Col, 0.42f);
+                    StartCoroutine(DelayedGrenade(dur, to, each, w.Splash));
+                }
+                Sfx.I.Play("shotgun", 0.3f, 0.15f, 0.05f);
+                return;
+            }
+
+            if (w.Mode == WeaponMode.Arc)
+            {
+                FireArc(focus, volleyDmg, w.ChainCount, w.Col, vis);
+                return;
+            }
+
+            int desired;
+            if (w.Mode == WeaponMode.Shotgun) desired = Mathf.Min(w.Pellets * Mathf.Clamp(vis / 6 + 1, 1, 3), 20);
+            else if (w.Mode == WeaponMode.Rail) desired = Mathf.Clamp(vis / 5 + 1, 1, 6);
+            else desired = w.Splash > 0 ? Mathf.Max(1, vis / 4) : Mathf.Min(vis, 18);
+
             int freeCount = 0;
             for (int i = 0; i < _bullets.Count; i++) if (!_bullets[i].Active) { freeCount++; if (freeCount >= desired) break; }
             int rounds = Mathf.Min(desired, freeCount);
             if (rounds <= 0) return;
-            float dmg = dps / (w.Shots * fr) / rounds;
+            float dmg = volleyDmg / rounds;
             for (int r = 0; r < rounds; r++)
             {
                 var b = _bullets.FirstOrDefault(x => !x.Active);
                 if (b == null) break;
                 var from = _figPos[(r * 7) % vis] + new Vector2(0, 0.8f);
-                var aim = focus + Random.insideUnitCircle * (w.Splash > 0 ? 0.15f : 0.35f);
-                var dir = (aim - from).normalized;
-                float dist = Vector2.Distance(from, aim);
+                Vector2 dir;
+                float dist;
+                if (w.Mode == WeaponMode.Shotgun)
+                {
+                    Vector2 baseDir = (focus - from).normalized;
+                    float spread = ((r % Mathf.Max(1, w.Pellets)) / (float)Mathf.Max(1, w.Pellets - 1) - 0.5f) * w.SpreadDeg + Random.Range(-3f, 3f);
+                    dir = (Vector2)(Quaternion.Euler(0, 0, spread) * baseDir);
+                    dist = w.Range * _range;
+                }
+                else
+                {
+                    var aim = focus + Random.insideUnitCircle * (w.Splash > 0 || w.Mode == WeaponMode.Rail ? 0.15f : 0.35f);
+                    dir = (aim - from).normalized;
+                    dist = w.Mode == WeaponMode.Rail ? w.Range * _range : Vector2.Distance(from, aim);
+                }
                 b.Active = true; b.T.gameObject.SetActive(true);
                 b.T.position = from;
                 b.Vel = dir * w.Speed;
-                b.Dmg = dmg; b.Life = (dist + 1.2f) / w.Speed; b.Pierce = w.Pierce; b.Splash = w.Splash; b.Hit.Clear();
+                b.Dmg = dmg; b.Life = (dist + 1.2f) / w.Speed; b.Pierce = w.Pierce; b.Splash = w.Splash; b.Knockback = w.Knockback; b.Hit.Clear();
                 b.Sr.color = w.Col;
                 bool rocket = w.Splash > 0;
+                bool rail = w.Mode == WeaponMode.Rail;
                 b.Sr.sprite = rocket ? Art.Glow : Art.Streak;
-                b.T.localScale = rocket ? new Vector3(0.45f, 0.45f, 1) : new Vector3(0.5f + w.Speed * 0.012f, 0.16f, 1);
+                b.T.localScale = rocket ? new Vector3(0.45f, 0.45f, 1) : rail ? new Vector3(1.5f, 0.24f, 1) : new Vector3(0.5f + w.Speed * 0.012f, 0.16f, 1);
                 b.T.rotation = Quaternion.Euler(0, 0, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg);
                 if (r < 6) Fx.I.MuzzleFlash(from, dir);
             }
-            Sfx.I.Play(w.Splash > 0 ? "boom" : _weapon >= 3 ? "mg" : "shot", w.Splash > 0 ? 0.3f : 0.4f, 0.12f, 0.03f);
+            string sfxKey = w.Mode == WeaponMode.Shotgun ? "shotgun" : w.Mode == WeaponMode.Rail ? "laser" : w.Splash > 0 ? "boom" : w.Tier >= 3 ? "mg" : "shot";
+            Sfx.I.Play(sfxKey, w.Splash > 0 ? 0.3f : 0.4f, 0.12f, 0.03f);
             CameraRig.I.Shake(0.015f * Mathf.Min(rounds, 20) / 20f);
+        }
+
+        IEnumerator DelayedGrenade(float delay, Vector2 at, float dmg, float radius)
+        {
+            yield return new WaitForSeconds(delay);
+            if (_over) yield break;
+            Splash(at, dmg, radius);
+        }
+
+        void FireArc(Vector2 focus, float dmg, int chains, Color col, int vis)
+        {
+            var from = _figPos[Random.Range(0, vis)] + Vector2.up * 0.8f;
+            Zombie primary = null; float bestD = 2.6f;
+            foreach (var z in _zombies)
+            {
+                if (z.Hp <= 0 || z.T == null) continue;
+                float d = Vector2.Distance((Vector2)z.T.position + Vector2.up * z.Height * 0.45f, focus);
+                if (d < bestD) { bestD = d; primary = z; }
+            }
+            if (primary != null)
+            {
+                Vector2 p0 = (Vector2)primary.T.position + Vector2.up * primary.Height * 0.45f;
+                Fx.I.LightningArc(from, p0, col);
+                Damage(primary, dmg, false);
+                var hit = new HashSet<Zombie> { primary };
+                Vector2 cur = p0;
+                float chainDmg = dmg * 0.72f;
+                for (int c = 0; c < chains; c++)
+                {
+                    Zombie next = null; float nd = 4.2f;
+                    foreach (var z in _zombies)
+                    {
+                        if (z.Hp <= 0 || z.T == null || hit.Contains(z)) continue;
+                        float d = Vector2.Distance((Vector2)z.T.position + Vector2.up * z.Height * 0.45f, cur);
+                        if (d < nd) { nd = d; next = z; }
+                    }
+                    if (next == null) break;
+                    hit.Add(next);
+                    Vector2 pn = (Vector2)next.T.position + Vector2.up * next.Height * 0.45f;
+                    Fx.I.LightningArc(cur, pn, col);
+                    Damage(next, chainDmg, false);
+                    cur = pn;
+                    chainDmg *= 0.8f;
+                }
+            }
+            else
+            {
+                Fx.I.LightningArc(from, focus, col);
+                foreach (var c in _crates) if (c.Hp > 0 && Vector2.Distance(c.T.position, focus) < 1.8f) { DamageCrate(c, dmg); break; }
+                foreach (var g in _gates) if (!g.Used && Mathf.Abs(g.T.position.y - focus.y) < 1.1f) { DamageGate(focus.x < 0 ? g.L : g.R, dmg); break; }
+            }
+            Sfx.I.Play("arc", 0.35f, 0.15f, 0.04f);
         }
 
         Vector2 _focus;
@@ -674,6 +855,7 @@ namespace Ashfall
                         b.Hit.Add(z);
                         if (b.Splash > 0) { Splash(p, b.Dmg, b.Splash); consumed = true; break; }
                         Damage(z, b.Dmg, false);
+                        if (b.Knockback > 0 && !z.Boss && z.Hp > 0 && z.T != null) z.T.position += Vector3.up * b.Knockback;
                         Fx.I.Sparks(p, 1, new Color(1, 0.8f, 0.4f));
                         if (b.Pierce-- <= 0) { consumed = true; break; }
                     }
@@ -743,7 +925,7 @@ namespace Ashfall
             c.Hp -= dmg; c.Flash = 1f;
             c.Label.text = Mathf.CeilToInt(Mathf.Max(0, c.Hp)).ToString();
             if (c.Hp > 0) return;
-            ApplyReward(c.Reward, c.T.position);
+            ApplyReward(c.Reward, c.T.position, c.WeaponIndex);
             Fx.I.Explosion((Vector2)c.T.position + Vector2.up * 0.5f, 0.8f, RewardInfo[c.Reward].col);
             for (int i = 0; i < 12; i++) Fx.I.Debris((Vector2)c.T.position + Vector2.up * 0.5f, new Color(0.45f, 0.32f, 0.2f));
             Sfx.I.Play("boom", 0.5f, 0.1f);
@@ -752,6 +934,7 @@ namespace Ashfall
 
         void DamageGate(GateHalf h, float dmg)
         {
+            if (h.Op == 'F' || h.Op == 'S') return;
             // Shooting a gate improves it: every chunk of damage raises the value by one.
             h.Acc += dmg;
             float per = 16f * HpMult;
@@ -766,15 +949,24 @@ namespace Ashfall
             if (changed) { RefreshHalf(h); h.Text.transform.localScale = Vector3.one * 1.25f; }
         }
 
-        void ApplyReward(Reward r, Vector2 pos)
+        void ApplyReward(Reward r, Vector2 pos, int weaponIndex = -1)
         {
             string txt = RewardInfo[r].label;
             switch (r)
             {
                 case Reward.Weapon:
-                    if (_weapon < Weapons.Length - 1) _weapon++;
-                    txt = Weapons[_weapon].Name.ToUpperInvariant() + "!";
-                    StartCoroutine(BannerRoutine(txt, Art.Orange, 1.0f));
+                    int target = weaponIndex >= 0 && weaponIndex < Weapons.Length ? weaponIndex : Mathf.Min(_weapon + 1, Weapons.Length - 1);
+                    if (Weapons[target].Tier > Weapons[_weapon].Tier || _weapon == 0)
+                    {
+                        _weapon = target;
+                        txt = Weapons[_weapon].Name.ToUpperInvariant() + "!";
+                        StartCoroutine(BannerRoutine(txt, Weapons[_weapon].Col, 1.0f));
+                    }
+                    else
+                    {
+                        _damage *= 1.2f;
+                        txt = "+20% DAMAGE!";
+                    }
                     break;
                 case Reward.FireRate: _fireRate *= 1.25f; break;
                 case Reward.Damage: _damage *= 1.25f; break;
@@ -950,12 +1142,15 @@ namespace Ashfall
                     g.Used = true;
                     var h = _squadX < 0 ? g.L : g.R;
                     float before = _soldiers;
-                    if (h.Op == '+') AddSoldiers(h.Value);
+                    if (h.Op == 'F') { _frenzyT = Mathf.Max(_frenzyT, h.Value); }
+                    else if (h.Op == 'S') { _shieldT = Mathf.Max(_shieldT, h.Value); }
+                    else if (h.Op == '+') AddSoldiers(h.Value);
                     else if (h.Op == 'x') AddSoldiers(_soldiers * (h.Value - 1));
                     else LoseSoldiers(h.Value / Mathf.Max(0.01f, 1 - _armor), SquadPos);
-                    bool good = _soldiers >= before;
-                    Fx.I.Ring(SquadPos, good ? new Color(0.3f, 0.6f, 1f) : Art.Red, 0.5f, 6f, 0.5f);
-                    Fx.I.Number(SquadPos + Vector2.up * 2.2f, h.Text.text, good ? new Color(0.5f, 0.8f, 1f) : Art.Red, 1.6f);
+                    bool good = h.Op == 'F' || h.Op == 'S' || _soldiers >= before;
+                    Color ringCol = h.Op == 'F' ? new Color(1f, 0.78f, 0.15f) : h.Op == 'S' ? new Color(0.25f, 0.85f, 1f) : good ? new Color(0.3f, 0.6f, 1f) : Art.Red;
+                    Fx.I.Ring(SquadPos, ringCol, 0.5f, 6f, 0.5f);
+                    Fx.I.Number(SquadPos + Vector2.up * 2.2f, h.Text.text, ringCol, 1.6f);
                     Sfx.I.Play(good ? "ult" : "hit", 0.6f, 0.05f);
                     h.Panel.color = new Color(1, 1, 1, 0.8f);
                 }
@@ -1166,9 +1361,9 @@ namespace Ashfall
             UI.Label(wp.transform, "Weapon").rectTransform.At(0, 1, 300, 24, 142, -14);
             _weaponLbl = UI.Txt(wp.transform, "", 32, Color.white, TextAlignmentOptions.Left, true); _weaponLbl.rectTransform.At(0, 1, 360, 40, 142, -38);
             _weaponLbl.textWrappingMode = TextWrappingModes.NoWrap; _weaponLbl.enableAutoSizing = true; _weaponLbl.fontSizeMin = 20; _weaponLbl.fontSizeMax = 32;
-            for (int i = 0; i < Weapons.Length; i++)
+            for (int i = 0; i <= MaxWeaponTier; i++)
             {
-                var pip = UI.Img(wp.transform, Art.Rounded, new Color(1, 1, 1, 0.15f), "pip"); pip.rectTransform.At(0, 0, 50, 10, 142 + i * 58, 20);
+                var pip = UI.Img(wp.transform, Art.Rounded, new Color(1, 1, 1, 0.15f), "pip"); pip.rectTransform.At(0, 0, 42, 10, 142 + i * 48, 20);
                 _pips.Add(pip);
             }
             _buffRow = UI.Rect(root, "buffs").At(0, 1, 700, 52, 24, -252);
@@ -1217,6 +1412,7 @@ namespace Ashfall
 
             _strike = new AirstrikeButton(root, 100, 28, () => StartCoroutine(AirstrikeRoutine()));
             _combo = new ComboCounter(root);
+            _combo.OnMilestone = (msg, col) => StartCoroutine(BannerRoutine(msg, col, 0.9f));
 
             var hint = UI.Txt(root, "DRAG TO MOVE  ·  SHOOT CRATES  ·  PICK YOUR GATE", 24, new Color(1, 1, 1, 0.8f), TextAlignmentOptions.Center, true);
             hint.rectTransform.HStretch(0, 36, 300); hint.characterSpacing = 4;
@@ -1239,9 +1435,9 @@ namespace Ashfall
             _marker.anchoredPosition = new Vector2(prog * tw, 0);
             _progressLbl.text = _bossSpawned ? (_bossDead ? "<color=#6ee08a>ALPHA DOWN</color>" : "<color=#ff5c4d>KILL THE ALPHA</color>") : $"{Mathf.RoundToInt(prog * 100)}%";
             var w = Weapons[_weapon];
-            _weaponIcon.sprite = Art.Get(w.Icon);
+            _weaponIcon.sprite = Art.GetWithFallback(w.Icon, w.FallbackIcon);
             _weaponLbl.text = w.Name.ToUpperInvariant();
-            for (int i = 0; i < _pips.Count; i++) _pips[i].color = i <= _weapon ? Art.Orange : new Color(1, 1, 1, 0.15f);
+            for (int i = 0; i < _pips.Count; i++) _pips[i].color = i <= w.Tier ? w.Col : new Color(1, 1, 1, 0.15f);
             SetBuff("rof", _fireRate > 1.01f, $"x{_fireRate:0.0}");
             SetBuff("dmg", _damage > 1.01f, $"x{_damage:0.0}");
             SetBuff("rng", _range > 1.01f, $"x{_range:0.0}");
