@@ -14,7 +14,7 @@ Execute in the order below unless dependencies say otherwise. Each executor: rea
 |---|---|---|---|---|---|---|
 | [001](001-git-opensource-versioning.md) | Initialize Git, open-source license, SemVer versioning, and GitHub repo | P1 | S | dx | — | DONE (`7e1fb37`) |
 | [003](003-arena-focus-freeze-and-coroutines.md) | Fix `ArenaScreen` permanent freeze on destroyed `q.Focus` and post-death coroutine crashes | P1 | S | bug | 001 | DONE |
-| [004](004-lane-combat-bugs.md) | Fix `LaneScreen` combat bugs (Ram one-shot, **unlock unreachable Rocket Launcher & Flamethrower**, NaN badge, boss drift, bullet pool) | P1 | S | bug | 001 | TODO |
+| [004](004-lane-combat-bugs.md) | Fix `LaneScreen` combat bugs (Ram one-shot, **unlock unreachable Rocket Launcher & Flamethrower**, NaN badge, boss drift, bullet pool) | P1 | S | bug | 001 | DONE |
 | [009](009-hud-and-transition-bugfixes.md) | Fix combat HUD & transition bugs (Airstrike intro wipe, Report labels/boss HP%, Banner overlap, PressScale jitter, Clear race) | P1 | S | bug | 003, 004 | TODO |
 | [013](013-lane-2d-vertical-movement.md) | **Enable 2D squad movement (up/down + left/right) in `LaneScreen`** | P1 | M | direction | 004, 009 | TODO |
 | [002](002-fast-tests-and-savedata-coverage.md) | Add fast CLI `dotnet test` runner and test live `SaveData` & `Campaign` logic | P1 | M | tests | 001 | TODO |
