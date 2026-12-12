@@ -31,8 +31,8 @@ RULES = {
 SEAMLESS = ("lane_", "map_bg")
 
 
-def brighten_night(img, gamma=0.62, gain=1.12):
-    """Night-rain maps read too dark under units: lift shadows hard, keep highlights from clipping."""
+def brighten_night(img, gamma=0.88, gain=1.02):
+    """Gently lift crushed blacks on night-rain maps while keeping them darker/moodier than dusk."""
     import numpy as np
     a = np.asarray(img).astype(np.float32)
     rgb = a[..., :3] / 255.0
@@ -41,7 +41,7 @@ def brighten_night(img, gamma=0.62, gain=1.12):
     return Image.fromarray(a.clip(0, 255).astype(np.uint8), img.mode)
 
 
-def make_seamless(img, band=0.2):
+def make_seamless(img, band=0.12):
     """Crossfade the top band into the bottom so the image tiles vertically.
 
     Output height is H - B. Rows [0, B) blend img[N + y] -> img[y]; the rest are untouched,
@@ -90,14 +90,19 @@ def process(src: Path):
 
 
 def make_icon():
-    src = RAW / "hero_vex.png"
+    bespoke = RAW / "app_icon.png"
+    src = bespoke if bespoke.exists() else RAW / "hero_vex.png"
     if not src.exists():
         return
     img = Image.open(src).convert("RGBA")
     s = min(img.size)
-    img = img.crop(((img.width - s) // 2, 0, (img.width - s) // 2 + s, s)).resize((512, 512), Image.LANCZOS)
+    if bespoke.exists():
+        img = img.crop(((img.width - s) // 2, (img.height - s) // 2, (img.width - s) // 2 + s, (img.height - s) // 2 + s))
+    else:
+        img = img.crop(((img.width - s) // 2, 0, (img.width - s) // 2 + s, s))
+    img = img.resize((512, 512), Image.LANCZOS)
     img.save(ICON_OUT / "app_icon.png")
-    print("app_icon.png -> Icons/")
+    print(f"app_icon.png -> Icons/ (from {src.name})")
 
 
 if __name__ == "__main__":

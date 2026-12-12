@@ -49,7 +49,7 @@ Execute in the order below unless dependencies say otherwise. Each executor: rea
 
 | Plan | Title | Priority | Effort | Category | Depends on | Status |
 |---|---|---|---|---|---|---|
-| [019](019-codex-graphics-refresh.md) | **Final Art Pass** — Codex graphics refresh with latest model: fix audited defects + generate bespoke art for ALL new guns, monsters, bosses, heroes & biomes | P2 | L | direction | 011, 015, 016, 020, 021, 022 | TODO |
+| [019](019-codex-graphics-refresh.md) | **Final Art Pass** — Codex graphics refresh with latest model: fix audited defects + generate bespoke art for ALL new guns, monsters, bosses, heroes & biomes | P2 | L | direction | 011, 015, 016, 020, 021, 022 | DONE |
 
 Status values: `TODO` | `IN PROGRESS` | `DONE` | `BLOCKED` (with one-line reason) | `REJECTED` (with one-line rationale)
 

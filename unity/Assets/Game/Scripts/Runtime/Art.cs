@@ -125,24 +125,34 @@ namespace Ashfall
                         pick = baseName;
                     else
                     {
-                        // Deterministic biome-tinted fallback for Sectors 5-8 until Plan 019 generates bespoke art
+                        // Sector 5-8 fallback: first try this sector's own bespoke base lane (e.g. lane_21/26/31/36),
+                        // otherwise wrap deterministically to Sectors 1-4 with a biome tint.
                         bool isArena = baseName.StartsWith("arena_");
                         int lvl = 1;
                         int idx = baseName.IndexOf('_');
                         if (idx >= 0) int.TryParse(baseName.Substring(idx + 1), out lvl);
-                        int wrapped = ((Mathf.Max(1, lvl) - 1) % 20) + 1;
-                        if (isArena && wrapped % 5 != 0) wrapped = ((wrapped - 1) / 5 + 1) * 5;
-                        if (!isArena && wrapped % 5 == 0) wrapped = Mathf.Max(1, wrapped - 1);
-                        string fbBase = (isArena ? "arena_" : "lane_") + wrapped.ToString("00");
-                        string fbPick = v == 0 ? fbBase : fbBase + (v == 1 ? "_b" : "_c");
-                        loaded = Resources.Load<Sprite>("Art/" + fbPick);
-                        if (loaded != null) pick = fbPick;
-                        else { pick = fbBase; loaded = Resources.Load<Sprite>("Art/" + fbBase); }
                         int sector = (Mathf.Max(1, lvl) - 1) / 5;
-                        StageTint = sector == 4 ? new Color(0.75f, 0.9f, 1f) :
-                                    sector == 5 ? new Color(0.72f, 0.85f, 0.88f) :
-                                    sector == 6 ? new Color(1f, 0.85f, 0.68f) :
-                                    sector >= 7 ? new Color(1f, 0.72f, 0.72f) : Color.white;
+                        int sectorBaseLvl = sector * 5 + 1;
+                        string sectorBase = (isArena ? "arena_" : "lane_") + (isArena ? (sector + 1) * 5 : sectorBaseLvl).ToString("00");
+                        string sectorPick = v == 0 ? sectorBase : sectorBase + (v == 1 ? "_b" : "_c");
+                        loaded = Resources.Load<Sprite>("Art/" + sectorPick);
+                        if (loaded != null) pick = sectorPick;
+                        else { loaded = Resources.Load<Sprite>("Art/" + sectorBase); if (loaded != null) pick = sectorBase; }
+                        if (loaded == null)
+                        {
+                            int wrapped = ((Mathf.Max(1, lvl) - 1) % 20) + 1;
+                            if (isArena && wrapped % 5 != 0) wrapped = ((wrapped - 1) / 5 + 1) * 5;
+                            if (!isArena && wrapped % 5 == 0) wrapped = Mathf.Max(1, wrapped - 1);
+                            string fbBase = (isArena ? "arena_" : "lane_") + wrapped.ToString("00");
+                            string fbPick = v == 0 ? fbBase : fbBase + (v == 1 ? "_b" : "_c");
+                            loaded = Resources.Load<Sprite>("Art/" + fbPick);
+                            if (loaded != null) pick = fbPick;
+                            else { pick = fbBase; loaded = Resources.Load<Sprite>("Art/" + fbBase); }
+                            StageTint = sector == 4 ? new Color(0.75f, 0.9f, 1f) :
+                                        sector == 5 ? new Color(0.72f, 0.85f, 0.88f) :
+                                        sector == 6 ? new Color(1f, 0.85f, 0.68f) :
+                                        sector >= 7 ? new Color(1f, 0.72f, 0.72f) : Color.white;
+                        }
                     }
                 }
                 if (_loadedStageSprite != null && _loadedStageSprite != loaded)
