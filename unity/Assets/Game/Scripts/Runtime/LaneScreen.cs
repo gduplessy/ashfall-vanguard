@@ -79,7 +79,7 @@ namespace Ashfall
         }
         class Barrel { public Transform T; public SpriteRenderer Sr; public float Hp, MaxHp, Flash; public bool Detonated; public Color BaseTint = Color.white; }
         class Crate { public Transform T; public SpriteRenderer Sr; public TextMeshPro Label; public float Hp, MaxHp; public Reward Reward; public int WeaponIndex = -1; public float Flash; }
-        class GateHalf { public SpriteRenderer Panel; public TextMeshPro Text; public char Op; public int Value; public float Acc; public float X0, X1; }
+        class GateHalf { public SpriteRenderer Panel, Frame; public TextMeshPro Text; public char Op; public int Value; public float Acc; public float X0, X1; }
         class Gate { public Transform T; public GateHalf L, R; public bool Used; }
         class Bullet { public Transform T; public SpriteRenderer Sr; public Vector2 Vel; public float Dmg, Life; public int Pierce; public float Splash, Knockback; public bool Active; public HashSet<object> Hit = new HashSet<object>(); }
         class Spit { public Vector2 From, To; public float T, Dur; public bool Done; }
@@ -91,7 +91,12 @@ namespace Ashfall
         readonly List<Bullet> _bullets = new List<Bullet>();
         readonly List<Spit> _spits = new List<Spit>();
         readonly List<SpriteRenderer> _figs = new List<SpriteRenderer>();
+        readonly List<SpriteRenderer> _figShadows = new List<SpriteRenderer>();
         readonly List<Vector2> _figPos = new List<Vector2>();
+        int _bulletCursor;
+        int _lastShownSoldiers = -1, _lastShownWeapon = -1, _lastProgPct = -1, _lastEndlessSec = -1, _lastEndlessKills = -1;
+        bool _lastBossSpawned, _lastBossDead;
+        float _lastRof = -1f, _lastDmg = -1f, _lastRng = -1f, _lastArm = -1f;
         readonly List<(float at, System.Action spawn)> _script = new List<(float, System.Action)>();
 
         LevelDef _level;
@@ -222,7 +227,7 @@ namespace Ashfall
                 var sh = new GameObject("sh").AddComponent<SpriteRenderer>(); sh.transform.SetParent(go.transform, false);
                 sh.sprite = Art.Shadow; sh.sharedMaterial = Art.Unlit; sh.color = new Color(0, 0, 0, 0.5f);
                 go.SetActive(false);
-                _figs.Add(sr); _figPos.Add(new Vector2(0, DefaultSquadY - 12));
+                _figs.Add(sr); _figShadows.Add(sh); _figPos.Add(new Vector2(0, DefaultSquadY - 12));
             }
             _countLbl = new GameObject("count").AddComponent<TextMeshPro>();
             _countLbl.transform.SetParent(_world, false);
@@ -523,6 +528,7 @@ namespace Ashfall
             frame.transform.SetParent(p.transform, false);
             frame.sprite = Art.RoundedBorder; frame.drawMode = SpriteDrawMode.Sliced; frame.size = p.size;
             frame.sharedMaterial = Art.AdditiveHot; frame.sortingOrder = 30101;
+            h.Frame = frame;
             h.Text = new GameObject("t").AddComponent<TextMeshPro>();
             h.Text.transform.SetParent(p.transform, false);
             h.Text.fontSize = 11; h.Text.fontStyle = FontStyles.Bold; h.Text.alignment = TextAlignmentOptions.Center;
@@ -544,7 +550,7 @@ namespace Ashfall
                 h.Text.text = h.Op == 'x' ? $"x{h.Value}" : h.Op == '+' ? $"+{h.Value}" : $"-{h.Value}";
             }
             h.Panel.color = new Color(c.r, c.g, c.b, 0.35f);
-            h.Panel.transform.GetChild(0).GetComponent<SpriteRenderer>().color = c;
+            h.Frame.color = c;
         }
 
         void SpawnBoss()
@@ -726,11 +732,16 @@ namespace Ashfall
 
         void ScrollBg(float dy)
         {
-            foreach (var bg in new[] { _bgA, _bgB })
-            {
-                bg.transform.position += Vector3.down * dy;
-                if (bg.transform.position.y < -_bgH) bg.transform.position += Vector3.up * _bgH * 2;
-            }
+            ScrollOne(_bgA, dy);
+            ScrollOne(_bgB, dy);
+        }
+
+        void ScrollOne(SpriteRenderer bg, float dy)
+        {
+            var p = bg.transform.position;
+            p.y -= dy;
+            if (p.y < -_bgH) p.y += _bgH * 2f;
+            bg.transform.position = p;
         }
 
         float CrowdRadius => 0.45f + 0.34f * Mathf.Sqrt(Mathf.Clamp(_soldiers, 0f, MaxFigures));
@@ -757,7 +768,7 @@ namespace Ashfall
                         float sc = rig ? 1.7f / sr.sprite.bounds.size.x : hgt / sr.sprite.bounds.size.y;
                         sr.transform.localScale = Vector3.one * sc;
                         sr.flipX = i % 2 == 0 && !rig;
-                        var sh = sr.transform.GetChild(0);
+                        var sh = _figShadows[i].transform;
                         float sw = sr.sprite.bounds.size.x * 0.7f; sh.localScale = new Vector3(sw, sw * 0.3f, 1);
                         _figPos[i] = new Vector2(_squadX + Random.Range(-0.5f, 0.5f), _squadY - 3f);
                     }
@@ -776,12 +787,24 @@ namespace Ashfall
                 float bob = Mathf.Abs(Mathf.Sin(Time.time * 9f + i)) * 0.06f;
                 sr.transform.position = new Vector3(cur.x, cur.y + bob, 0);
                 sr.sortingOrder = Mathf.RoundToInt(-cur.y * 100);
-                sr.transform.GetChild(0).GetComponent<SpriteRenderer>().sortingOrder = sr.sortingOrder - 1;
+                _figShadows[i].sortingOrder = sr.sortingOrder - 1;
                 sr.color = _shieldT > 0 ? new Color(0.7f, 0.85f, 1f) : _warcryT > 0 ? new Color(1f, 0.85f, 0.7f) : Color.white;
             }
             _countBadge.position = new Vector3(_squadX, _squadY - CrowdRadius * 0.62f - 0.8f, 0);
-            _countLbl.text = Mathf.CeilToInt(Mathf.Max(0, _soldiers)).ToString();
+            int shownSoldiers = Mathf.CeilToInt(Mathf.Max(0, _soldiers));
+            if (shownSoldiers != _lastShownSoldiers) { _lastShownSoldiers = shownSoldiers; _countLbl.text = shownSoldiers.ToString(); }
             if (_shieldT > 0 && Random.value < 0.3f) Fx.I.Ring(SquadPos + Vector2.up * 0.4f, new Color(0.4f, 0.7f, 1f), CrowdRadius * 2, CrowdRadius * 2.4f, 0.3f);
+        }
+
+        Bullet NextBullet()
+        {
+            int n = _bullets.Count;
+            for (int k = 0; k < n; k++)
+            {
+                int idx = (_bulletCursor + k) % n;
+                if (!_bullets[idx].Active) { _bulletCursor = (idx + 1) % n; return _bullets[idx]; }
+            }
+            return null;
         }
 
         // ---------- Firing ----------
@@ -884,7 +907,7 @@ namespace Ashfall
             float dmg = volleyDmg / rounds;
             for (int r = 0; r < rounds; r++)
             {
-                var b = _bullets.FirstOrDefault(x => !x.Active);
+                var b = NextBullet();
                 if (b == null) break;
                 var from = _figPos[(r * 7) % vis] + new Vector2(0, 0.8f);
                 Vector2 dir;
@@ -1513,8 +1536,8 @@ namespace Ashfall
             {
                 var g = _gates[i];
                 g.T.position += Vector3.down * scroll * dt;
-                foreach (var h in new[] { g.L, g.R })
-                    h.Text.transform.localScale = Vector3.Lerp(h.Text.transform.localScale, Vector3.one, dt * 8);
+                g.L.Text.transform.localScale = Vector3.Lerp(g.L.Text.transform.localScale, Vector3.one, dt * 8);
+                g.R.Text.transform.localScale = Vector3.Lerp(g.R.Text.transform.localScale, Vector3.one, dt * 8);
                 if (!g.Used && g.T.position.y <= _squadY + 0.3f && g.T.position.y >= _squadY - 0.9f)
                 {
                     g.Used = true;
@@ -1534,14 +1557,17 @@ namespace Ashfall
                 }
                 if (g.Used)
                 {
-                    foreach (var h in new[] { g.L, g.R })
-                    {
-                        var c = h.Panel.color; c.a = Mathf.Max(0, c.a - dt * 2); h.Panel.color = c;
-                        h.Text.alpha = Mathf.Max(0, h.Text.alpha - dt * 2);
-                    }
+                    FadeGateHalf(g.L, dt);
+                    FadeGateHalf(g.R, dt);
                 }
                 if (g.T.position.y < DespawnY) { Destroy(g.T.gameObject); _gates.RemoveAt(i); }
             }
+        }
+
+        static void FadeGateHalf(GateHalf h, float dt)
+        {
+            var c = h.Panel.color; c.a = Mathf.Max(0, c.a - dt * 2); h.Panel.color = c;
+            h.Text.alpha = Mathf.Max(0, h.Text.alpha - dt * 2);
         }
 
         void Firewall(float dt)
@@ -1866,15 +1892,36 @@ namespace Ashfall
             _progress.fillAmount = prog;
             float tw = ((RectTransform)_progress.transform.parent).rect.width;
             _marker.anchoredPosition = new Vector2(prog * tw, 0);
-            _progressLbl.text = _endless ? $"<color=#ff9a4a>{Mathf.FloorToInt(_time)}s</color> · {_kills} kills" : _bossSpawned ? (_bossDead ? "<color=#6ee08a>ALPHA DOWN</color>" : "<color=#ff5c4d>KILL THE ALPHA</color>") : $"{Mathf.RoundToInt(prog * 100)}%";
-            var w = Weapons[_weapon];
-            _weaponIcon.sprite = Art.GetWithFallback(w.Icon, w.FallbackIcon);
-            _weaponLbl.text = w.Name.ToUpperInvariant();
-            for (int i = 0; i < _pips.Count; i++) _pips[i].color = i <= w.Tier ? w.Col : new Color(1, 1, 1, 0.15f);
-            SetBuff("rof", _fireRate > 1.01f, $"x{_fireRate:0.0}");
-            SetBuff("dmg", _damage > 1.01f, $"x{_damage:0.0}");
-            SetBuff("rng", _range > 1.01f, $"x{_range:0.0}");
-            SetBuff("arm", _armor > 0, $"{_armor * 100:0}%");
+            if (_endless)
+            {
+                int sec = Mathf.FloorToInt(_time);
+                if (sec != _lastEndlessSec || _kills != _lastEndlessKills)
+                {
+                    _lastEndlessSec = sec; _lastEndlessKills = _kills;
+                    _progressLbl.text = $"<color=#ff9a4a>{sec}s</color> · {_kills} kills";
+                }
+            }
+            else
+            {
+                int pct = Mathf.RoundToInt(prog * 100);
+                if (pct != _lastProgPct || _bossSpawned != _lastBossSpawned || _bossDead != _lastBossDead)
+                {
+                    _lastProgPct = pct; _lastBossSpawned = _bossSpawned; _lastBossDead = _bossDead;
+                    _progressLbl.text = _bossSpawned ? (_bossDead ? "<color=#6ee08a>ALPHA DOWN</color>" : "<color=#ff5c4d>KILL THE ALPHA</color>") : $"{pct}%";
+                }
+            }
+            if (_weapon != _lastShownWeapon)
+            {
+                _lastShownWeapon = _weapon;
+                var w = Weapons[_weapon];
+                _weaponIcon.sprite = Art.GetWithFallback(w.Icon, w.FallbackIcon);
+                _weaponLbl.text = w.Name.ToUpperInvariant();
+                for (int i = 0; i < _pips.Count; i++) _pips[i].color = i <= w.Tier ? w.Col : new Color(1, 1, 1, 0.15f);
+            }
+            SetBuff("rof", _fireRate > 1.01f, _fireRate, ref _lastRof, false);
+            SetBuff("dmg", _damage > 1.01f, _damage, ref _lastDmg, false);
+            SetBuff("rng", _range > 1.01f, _range, ref _lastRng, false);
+            SetBuff("arm", _armor > 0, _armor, ref _lastArm, true);
             float bx = 0;
             foreach (var kv in _buffs) { if (!kv.Value.go.activeSelf) continue; var rt = (RectTransform)kv.Value.go.transform; rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0, 0.5f); rt.anchoredPosition = new Vector2(bx, 0); bx += 136; }
             _flash.color = new Color(1, 1, 1, Mathf.Max(0, _flash.color.a - Time.deltaTime * 2.5f));
@@ -1883,12 +1930,16 @@ namespace Ashfall
             _ultBar?.Tick(Time.deltaTime, _over, 0f, SaveData.Current != null && SaveData.Current.autoUlts);
         }
 
-        void SetBuff(string key, bool on, string text)
+        void SetBuff(string key, bool on, float val, ref float lastVal, bool percent)
         {
             var b = _buffs[key];
             if (b.go.activeSelf != on) { b.go.SetActive(on); if (on) b.go.transform.localScale = Vector3.one * 1.3f; }
             if (!on) return;
-            b.txt.text = text;
+            if (Mathf.Abs(val - lastVal) > 0.005f)
+            {
+                lastVal = val;
+                b.txt.text = percent ? $"{val * 100:0}%" : $"x{val:0.0}";
+            }
             b.go.transform.localScale = Vector3.Lerp(b.go.transform.localScale, Vector3.one, Time.deltaTime * 8);
         }
 

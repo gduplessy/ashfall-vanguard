@@ -29,7 +29,10 @@ namespace Ashfall
             public float Hp, MaxHp, SoldierHp, Range, Dps, Rate, Splash, Speed, Armor, Spacing, FireAcc, LethBonus;
             public int MaxFigures; public float Kills, Dealt;
             public readonly List<SpriteRenderer> Figs = new List<SpriteRenderer>();
+            public readonly List<SpriteRenderer> FigShadows = new List<SpriteRenderer>();
             public readonly List<Vector2> FigPos = new List<Vector2>();
+            public string CountPrefix;
+            public int LastShownAlive = -1;
             public Transform Badge; public TextMeshPro Count; public SpriteRenderer Ring, Bar;
             public bool Dead => Hp <= 0;
             public int Alive => Mathf.Clamp(Mathf.CeilToInt(Hp / SoldierHp), 0, MaxFigures);
@@ -81,6 +84,10 @@ namespace Ashfall
         Image _bossBar, _bossBarLag, _flash; TextMeshProUGUI _bossHpTxt, _buffTxt;
         BattleBanner _banner;
         CombatPauseOverlay _pause;
+        int _lastBossHpInt = -1;
+        readonly System.Text.StringBuilder _buffSb = new System.Text.StringBuilder(64);
+        float _lastHudDmg = -1f, _lastHudRate = -1f, _lastHudArmor = -1f;
+        bool _lastHudWar, _lastHudShd;
 
         // ================================================================ setup
         public void Init(int level)
@@ -178,8 +185,9 @@ namespace Ashfall
                     var sh = new GameObject("sh").AddComponent<SpriteRenderer>(); sh.transform.SetParent(go.transform, false);
                     sh.sprite = Art.Shadow; sh.sharedMaterial = Art.Unlit; sh.color = new Color(0, 0, 0, 0.5f);
                     float sw = spr.bounds.size.x * 0.7f; sh.transform.localScale = new Vector3(sw, sw * 0.3f, 1);
-                    q.Figs.Add(sr); q.FigPos.Add(q.Pos + new Vector2(Random.Range(-1f, 1f), -8f - Random.value * 2));
+                    q.Figs.Add(sr); q.FigShadows.Add(sh); q.FigPos.Add(q.Pos + new Vector2(Random.Range(-1f, 1f), -8f - Random.value * 2));
                 }
+                q.CountPrefix = $"<color=#{ColorUtility.ToHtmlStringRGB(Art.ClassColor(def.Class))}>{def.Name.ToUpperInvariant()}</color> ";
                 // Selection ring + world badge
                 q.Ring = new GameObject("ring").AddComponent<SpriteRenderer>(); q.Ring.transform.SetParent(_world, false);
                 q.Ring.sprite = Art.Ring; q.Ring.sharedMaterial = Art.AdditiveHot; q.Ring.sortingOrder = -27000;
@@ -250,7 +258,27 @@ namespace Ashfall
             if (_fireFieldT > 0) FireField(dt);
 
             if (_boss.Hp <= 0) StartCoroutine(End(true));
-            else if (_squads.All(q => q.Dead)) StartCoroutine(End(false));
+            else if (AllSquadsDead()) StartCoroutine(End(false));
+        }
+
+        bool AllSquadsDead()
+        {
+            for (int i = 0; i < _squads.Count; i++) if (!_squads[i].Dead) return false;
+            return true;
+        }
+
+        ASquad NearestLiveSquad(Vector2 pos)
+        {
+            ASquad best = null;
+            float bestSqr = float.MaxValue;
+            for (int i = 0; i < _squads.Count; i++)
+            {
+                var q = _squads[i];
+                if (q.Dead) continue;
+                float sqr = (q.Center - pos).sqrMagnitude;
+                if (sqr < bestSqr) { bestSqr = sqr; best = q; }
+            }
+            return best;
         }
 
         // ---------------------------------------------------------------- input
@@ -391,10 +419,18 @@ namespace Ashfall
         {
             if (q.Focus != null && !TargetAlive(q.Focus)) q.Focus = null;
             // Brawlers auto-engage anything close when idle.
-            if (q.Focus == null && q.Def.Class == UnitClass.Melee)
+            if (q.Focus == null && q.Def.Class == UnitClass.Melee && (q.Dest - q.Pos).sqrMagnitude < 0.04f)
             {
-                var near = _enemies.Where(e => e.Hp > 0 && Vector2.Distance(e.Center, q.Center) < 4.5f).OrderBy(e => Vector2.Distance(e.Center, q.Center)).FirstOrDefault();
-                if (near != null && Vector2.Distance(q.Dest, q.Pos) < 0.2f) q.Focus = near;
+                AEnemy near = null;
+                float bestSqr = 4.5f * 4.5f;
+                for (int i = 0; i < _enemies.Count; i++)
+                {
+                    var e = _enemies[i];
+                    if (e.Hp <= 0 || e.Untargetable) continue;
+                    float sqr = (e.Center - q.Center).sqrMagnitude;
+                    if (sqr < bestSqr) { bestSqr = sqr; near = e; }
+                }
+                if (near != null) q.Focus = near;
             }
             Vector2 goal = q.Dest;
             if (q.Focus != null)
@@ -526,7 +562,7 @@ namespace Ashfall
                     float bob = moving ? Mathf.Abs(Mathf.Sin(Time.time * 11f + i)) * 0.08f : 0;
                     sr.transform.position = new Vector3(q.FigPos[i].x, q.FigPos[i].y + bob, 0);
                     sr.sortingOrder = Mathf.RoundToInt(-q.FigPos[i].y * 100);
-                    sr.transform.GetChild(0).GetComponent<SpriteRenderer>().sortingOrder = sr.sortingOrder - 1;
+                    q.FigShadows[i].sortingOrder = sr.sortingOrder - 1;
                     bool left = faceAt.x < q.FigPos[i].x;
                     sr.flipX = q.Setup.UnitId == "brawler" ? left : !left;
                     sr.color = _shieldT > 0 ? new Color(0.7f, 0.85f, 1f) : _warcryT > 0 ? new Color(1f, 0.85f, 0.7f) : Color.white;
@@ -540,7 +576,7 @@ namespace Ashfall
                 q.Ring.color = sel ? new Color(rc.r, rc.g, rc.b, 0.9f + 0.1f * Mathf.Sin(Time.time * 8)) : new Color(rc.r, rc.g, rc.b, 0.25f);
                 q.Badge.gameObject.SetActive(!q.Dead);
                 q.Badge.position = q.Pos + new Vector2(0, -q.Radius * 0.6f - 0.55f);
-                q.Count.text = $"<color=#{ColorUtility.ToHtmlStringRGB(rc)}>{q.Def.Name.ToUpperInvariant()}</color> {alive}";
+                if (alive != q.LastShownAlive) { q.LastShownAlive = alive; q.Count.text = q.CountPrefix + alive; }
                 float frac = Mathf.Clamp01(q.Hp / q.MaxHp);
                 q.Bar.transform.localScale = new Vector3(1.8f * frac / Art.White.bounds.size.x, 0.08f / Art.White.bounds.size.y, 1);
                 q.Bar.transform.localPosition = new Vector3(-0.9f + 0.9f * frac, -0.22f, 0);
@@ -610,7 +646,7 @@ namespace Ashfall
                 if (e.Hp <= 0 || e.T == null) { _enemies.RemoveAt(i); continue; }
                 if (e.Boss || e.Leaping) continue;
                 if (_empStunT > 0) continue;
-                var target = _squads.Where(q => !q.Dead).OrderBy(q => Vector2.Distance(q.Center, e.Center)).FirstOrDefault();
+                var target = NearestLiveSquad(e.Center);
                 if (target == null) continue;
                 float d = Vector2.Distance(target.Center, e.Pos);
                 if (e.Kind == "howler")
@@ -685,7 +721,7 @@ namespace Ashfall
                 e.Shadow.sortingOrder = e.Sr.sortingOrder - 1;
                 if (!e.Boss)
                 {
-                    var t = _squads.Where(q => !q.Dead).OrderBy(q => Vector2.Distance(q.Center, e.Center)).FirstOrDefault();
+                    var t = NearestLiveSquad(e.Center);
                     if (t != null) e.Sr.flipX = t.Pos.x > e.Pos.x;
                 }
             }
@@ -1277,9 +1313,12 @@ namespace Ashfall
                         var p = Vector2.Lerp(a, b, t / 0.6f);
                         rig.transform.position = p; rig.flipX = b.x > a.x;
                         Fx.I.Glow(p, new Color(1f, 0.6f, 0.3f), 2f, 0.2f);
-                        foreach (var e in _enemies.ToList())
+                        for (int ei = _enemies.Count - 1; ei >= 0; ei--)
+                        {
+                            var e = _enemies[ei];
                             if (e.Hp > 0 && e.T != null && !hit.Contains(e) && Vector2.Distance(e.Center, p) < 1.5f + e.Radius)
                             { hit.Add(e); DamageEnemy(e, e.Boss ? e.MaxHp * 0.08f : e.MaxHp * 3, owner); Fx.I.Explosion(e.Center, 0.8f, new Color(1f, 0.5f, 0.2f)); }
+                        }
                         yield return null;
                     }
                     if (!_over)
@@ -1314,8 +1353,9 @@ namespace Ashfall
                     Fx.I.Ring(owner.Center, cyan, 0.5f, 10f, 0.55f);
                     Sfx.I.Play("arc", 0.9f, 0.05f);
                     CameraRig.I.Shake(0.35f);
-                    foreach (var e in _enemies.ToList())
+                    for (int ei = _enemies.Count - 1; ei >= 0; ei--)
                     {
+                        var e = _enemies[ei];
                         if (e.Hp <= 0 || e.T == null || e.Untargetable) continue;
                         Fx.I.LightningArc(owner.Center, e.Center, cyan);
                         DamageEnemy(e, e.Boss ? e.MaxHp * 0.06f : e.MaxHp * 0.9f, owner, ignoreArmor: true);
@@ -1373,9 +1413,12 @@ namespace Ashfall
         void FireField(float dt)
         {
             for (int i = 0; i < 3; i++) Fx.I.Fire(_fireFieldPos + new Vector2(Random.Range(-3f, 3f), Random.Range(-1.2f, 1.2f)), 0.25f);
-            foreach (var e in _enemies.ToList())
+            for (int i = _enemies.Count - 1; i >= 0; i--)
+            {
+                var e = _enemies[i];
                 if (e.Hp > 0 && Mathf.Abs(e.Pos.x - _fireFieldPos.x) < 3.4f && Mathf.Abs(e.Pos.y - _fireFieldPos.y) < 1.8f)
                     DamageEnemy(e, (e.Boss ? e.MaxHp * 0.012f : e.MaxHp * 0.8f) * dt, null);
+            }
         }
 
         // ---------------------------------------------------------------- end
@@ -1468,14 +1511,25 @@ namespace Ashfall
             float f = Mathf.Clamp01(_boss.Hp / _boss.MaxHp);
             _bossBar.fillAmount = f;
             _bossBarLag.fillAmount = Mathf.Max(f, Mathf.MoveTowards(_bossBarLag.fillAmount, f, dt * 0.25f));
-            _bossHpTxt.text = $"{UI.Num(Mathf.Max(0, _boss.Hp))} / {UI.Num(_boss.MaxHp)}";
-            var parts = new List<string>();
-            if (_dmgMult > 1.01f) parts.Add($"DMG x{_dmgMult:0.0}");
-            if (_rateMult > 1.01f) parts.Add($"ROF x{_rateMult:0.0}");
-            if (_armorAdd > 0) parts.Add($"ARMOR +{_armorAdd * 100:0}%");
-            if (_warcryT > 0) parts.Add("WARCRY");
-            if (_shieldT > 0) parts.Add("SHIELDED");
-            _buffTxt.text = string.Join("   ", parts);
+            int bossHpInt = Mathf.RoundToInt(Mathf.Max(0, _boss.Hp));
+            if (bossHpInt != _lastBossHpInt)
+            {
+                _lastBossHpInt = bossHpInt;
+                _bossHpTxt.text = $"{UI.Num(bossHpInt)} / {UI.Num(_boss.MaxHp)}";
+            }
+            bool war = _warcryT > 0, shd = _shieldT > 0;
+            if (Mathf.Abs(_dmgMult - _lastHudDmg) > 0.005f || Mathf.Abs(_rateMult - _lastHudRate) > 0.005f || Mathf.Abs(_armorAdd - _lastHudArmor) > 0.005f || war != _lastHudWar || shd != _lastHudShd)
+            {
+                _lastHudDmg = _dmgMult; _lastHudRate = _rateMult; _lastHudArmor = _armorAdd; _lastHudWar = war; _lastHudShd = shd;
+                _buffSb.Clear();
+                void AppendPart(string part) { if (_buffSb.Length > 0) _buffSb.Append("   "); _buffSb.Append(part); }
+                if (_dmgMult > 1.01f) AppendPart($"DMG x{_dmgMult:0.0}");
+                if (_rateMult > 1.01f) AppendPart($"ROF x{_rateMult:0.0}");
+                if (_armorAdd > 0) AppendPart($"ARMOR +{_armorAdd * 100:0}%");
+                if (war) AppendPart("WARCRY");
+                if (shd) AppendPart("SHIELDED");
+                _buffTxt.text = _buffSb.ToString();
+            }
             _flash.color = new Color(1, 1, 1, Mathf.Max(0, _flash.color.a - dt * 2.5f));
             _strike?.Tick(dt, _over);
             _combo?.Tick(dt, _over);

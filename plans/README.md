@@ -38,7 +38,7 @@ Execute in the order below unless dependencies say otherwise. Each executor: rea
 | Plan | Title | Priority | Effort | Category | Depends on | Status |
 |---|---|---|---|---|---|---|
 | [008](008-urp-gpu-passes-120fps.md) | Trim non-essential URP GPU passes for 120 fps while preserving Bloom/Color Grading/Vignette | P2 | S | perf | 001 | DONE |
-| [010](010-eliminate-per-frame-gc-allocations.md) | Eliminate per-frame GC allocations & `GetChild(0).GetComponent` in 120 fps loops | P2 | M | perf | 003, 004 | TODO |
+| [010](010-eliminate-per-frame-gc-allocations.md) | Eliminate per-frame GC allocations & `GetChild(0).GetComponent` in 120 fps loops | P2 | M | perf | 003, 004 | DONE |
 | [011](011-shrink-apk-textures-and-sfx-leak.md) | Shrink APK & VRAM footprint (prune dead `bg_*`, ASTC_6x6 opaque maps, unload stages, fix `Sfx.MakeLoop` leak) | P2 | M | perf | 001 | TODO |
 | [012](012-hud-subcanvases-pooling-and-batching.md) | Isolate dynamic HUD sub-canvases, fix shadow batching, pool entities & optimize `Fx`/bullet loops | P2 | M | perf | 010, 011 | TODO |
 | [007](007-prune-unity-packages-and-stripping.md) | Prune unused/deprecated UPM packages, built-in modules, `BillingMode.json` & IL2CPP stripping | P3 | S | migration | 001 | TODO |

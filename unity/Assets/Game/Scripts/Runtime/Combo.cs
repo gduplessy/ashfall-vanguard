@@ -33,7 +33,7 @@ namespace Ashfall
         readonly TextMeshProUGUI _num, _label, _bonus;
         readonly Image _timer;
         float _left, _pop, _alpha;
-        int _tier = -1;
+        int _tier = -1, _lastShownCount = -1, _lastShownTier = -2;
 
         public ComboCounter(Transform root, float window = 2.6f)
         {
@@ -95,13 +95,17 @@ namespace Ashfall
             if (!show) return;
 
             var col = _tier >= 0 ? Tiers[_tier].col : Color.white;
-            _num.text = $"x{Count}";
-            _num.color = col;
-            _label.text = _tier >= 0 ? Tiers[_tier].name : "COMBO";
-            _label.color = _tier >= 0 ? col : Art.Orange;
+            if (Count != _lastShownCount || _tier != _lastShownTier)
+            {
+                _lastShownCount = Count; _lastShownTier = _tier;
+                _num.text = $"x{Count}";
+                _num.color = col;
+                _label.text = _tier >= 0 ? Tiers[_tier].name : "COMBO";
+                _label.color = _tier >= 0 ? col : Art.Orange;
+                _bonus.text = Overdrive ? $"OVERDRIVE ROF x{FireRateBonus:0.00} · REWARD x{Mult:0.0#}" : $"KILL REWARDS x{Mult:0.0#}";
+            }
             _timer.fillAmount = Mathf.Clamp01(_left / _window);
             _timer.color = _left < 0.8f ? Art.Red : col;
-            _bonus.text = Overdrive ? $"OVERDRIVE ROF x{FireRateBonus:0.00} · REWARD x{Mult:0.0#}" : $"KILL REWARDS x{Mult:0.0#}";
             _pop = Mathf.Max(0, _pop - dt * 5);
             float shake = _left < 0.8f ? Mathf.Sin(Time.time * 40) * 0.03f : 0;
             _rt.localScale = Vector3.one * (1 + _pop * 0.18f);

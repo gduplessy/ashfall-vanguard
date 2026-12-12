@@ -20,6 +20,8 @@ namespace Ashfall
         RectTransform _rt;
         float _pop;
         bool _over = true;
+        int _lastPct = -1;
+        bool _lastReady;
 
         public AirstrikeButton(Transform root, float start, float secondsToCharge, System.Action onFire)
         {
@@ -60,7 +62,12 @@ namespace Ashfall
             _fill.color = ready ? Art.Orange : new Color(1f, 0.56f, 0.16f, 0.6f);
             _glow.enabled = ready;
             _icon.color = ready ? Color.white : new Color(0.4f, 0.4f, 0.42f);
-            _state.text = ready ? "TAP!" : $"{Mathf.FloorToInt(Charge)}%";
+            int pct = Mathf.FloorToInt(Charge);
+            if (ready != _lastReady || pct != _lastPct)
+            {
+                _lastReady = ready; _lastPct = pct;
+                _state.text = ready ? "TAP!" : $"{pct}%";
+            }
             _pop = Mathf.Max(0, _pop - dt * 3);
             float s = 1 + (ready ? 0.04f * Mathf.Sin(Time.time * 6) : 0) + _pop * 0.25f;
             _rt.localScale = Vector3.one * s;
