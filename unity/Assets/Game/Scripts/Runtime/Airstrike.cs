@@ -19,6 +19,7 @@ namespace Ashfall
         TextMeshProUGUI _state;
         RectTransform _rt;
         float _pop;
+        bool _over = true;
 
         public AirstrikeButton(Transform root, float start, float secondsToCharge, System.Action onFire)
         {
@@ -38,20 +39,21 @@ namespace Ashfall
             var tag = UI.Img(bg.transform, Art.Rounded, Art.Orange, "tag"); tag.rectTransform.At(0.5f, 1, 120, 40, 0, 14);
             _state = UI.Txt(tag.transform, "", 22, new Color(0.08f, 0.05f, 0.02f), TextAlignmentOptions.Center, true);
             _state.rectTransform.Fill(); _state.characterSpacing = 4;
-            UI.Clickable(bg, Fire);
+            UI.Clickable(bg, Fire, pressScale: false);
         }
 
         public void AddKill(float amount) { if (!Ready) Charge = Mathf.Min(100, Charge + amount); }
 
         void Fire()
         {
-            if (!Ready) { Sfx.I.Play("ui", 0.4f); return; }
+            if (_over || !Ready) { Sfx.I.Play("ui", 0.4f); return; }
             Charge = 0; _pop = 1;
             _onFire();
         }
 
         public void Tick(float dt, bool over)
         {
+            _over = over;
             if (!over) Charge = Mathf.Min(100, Charge + dt * _perSecond);
             bool ready = Ready && !over;
             _fill.fillAmount = Mathf.Lerp(_fill.fillAmount, Charge / 100f, dt * 10);

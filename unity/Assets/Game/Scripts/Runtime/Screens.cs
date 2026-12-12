@@ -271,7 +271,8 @@ namespace Ashfall
                 s.Save(); Sfx.I.Play("ui"); GameBoot.I.ShowBattle(_level.Level);
             }, UI.Style.Primary, 54);
             march.GetComponent<RectTransform>().At(1, 0.5f, 400, 140, -28, 0);
-            march.gameObject.AddComponent<Pulse>().Amount = 0.02f;
+            var marchGlow = UI.Img(march.transform, Art.RoundedBorder, Art.Orange, "glow"); marchGlow.rectTransform.Fill(-8, -8, -8, -8);
+            marchGlow.gameObject.AddComponent<Pulse>().Amount = 0.03f;
             Refresh();
         }
 
@@ -412,7 +413,8 @@ namespace Ashfall
 
             var title = UI.Title(root, won ? "Victory" : "Defeat", 140, won ? Art.Orange : Art.Red);
             title.rectTransform.HStretch(1, 170, -60); title.fontStyle = FontStyles.Bold | FontStyles.Italic;
-            UI.Txt(root, $"{level.Name}  ·  {r.Rounds} rounds", 34, Art.TextDim).rectTransform.HStretch(1, 50, -230);
+            string dur = r.Rounds >= 60 ? $"{r.Rounds / 60}:{r.Rounds % 60:00}" : $"{r.Rounds}s";
+            UI.Txt(root, $"{level.Name}  ·  {dur}", 34, Art.TextDim).rectTransform.HStretch(1, 50, -230);
 
             var panel = UI.Panel(root, Art.Panel, true); panel.rectTransform.HStretch(1, 1180, -310, 20);
             UI.Txt(panel.transform, "YOUR MARCH", 28, Art.Orange, TextAlignmentOptions.Left, true).rectTransform.HStretch(1, 40, -24, 30);

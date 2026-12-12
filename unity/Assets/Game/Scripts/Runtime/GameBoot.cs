@@ -101,12 +101,16 @@ namespace Ashfall
             es.AddComponent<InputSystemUIInputModule>();
         }
 
+        public bool IsActiveScreen(Component screen) => _screen != null && screen != null && _screen == screen.gameObject;
+
         public void Clear()
         {
-            if (_screen != null) Destroy(_screen);
-            foreach (Transform t in UiFull) Destroy(t.gameObject);
-            foreach (Transform t in UiRoot) Destroy(t.gameObject);
+            if (_screen != null) { _screen.SetActive(false); Destroy(_screen); _screen = null; }
+            foreach (Transform t in UiFull) { t.gameObject.SetActive(false); Destroy(t.gameObject); }
+            foreach (Transform t in UiRoot) { t.gameObject.SetActive(false); Destroy(t.gameObject); }
             Fx.I?.ClearAll();
+            if (CameraRig.I) { CameraRig.I.Drift = false; CameraRig.I.ResetPos(); }
+            if (Sfx.I) Sfx.I.Ambience(0);
         }
 
         GameObject NewScreen<T>() where T : Component

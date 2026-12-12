@@ -131,13 +131,13 @@ namespace Ashfall
         }
 
         /// <summary>Makes any graphic clickable.</summary>
-        public static Button Clickable(Graphic g, Action onClick)
+        public static Button Clickable(Graphic g, Action onClick, bool pressScale = true)
         {
             g.raycastTarget = true;
             var b = g.gameObject.AddComponent<Button>();
             b.transition = Selectable.Transition.None;
             b.onClick.AddListener(() => onClick());
-            g.gameObject.AddComponent<PressScale>();
+            if (pressScale) g.gameObject.AddComponent<PressScale>();
             return b;
         }
 
@@ -216,12 +216,15 @@ namespace Ashfall
     public class PressScale : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerExitHandler
     {
         float _target = 1f;
-        public void OnPointerDown(PointerEventData e) => _target = 0.94f;
-        public void OnPointerUp(PointerEventData e) => _target = 1f;
-        public void OnPointerExit(PointerEventData e) => _target = 1f;
+        bool _pressed, _active;
+        public void OnPointerDown(PointerEventData e) { _pressed = true; _active = true; _target = 0.94f; }
+        public void OnPointerUp(PointerEventData e) { _pressed = false; _active = true; _target = 1f; }
+        public void OnPointerExit(PointerEventData e) { _pressed = false; _active = true; _target = 1f; }
         void Update()
         {
+            if (!_active) return;
             float s = Mathf.Lerp(transform.localScale.x, _target, 1 - Mathf.Exp(-Time.unscaledDeltaTime * 25f));
+            if (!_pressed && Mathf.Abs(s - 1f) < 0.001f) { transform.localScale = Vector3.one; _active = false; return; }
             transform.localScale = new Vector3(s, s, 1);
         }
     }

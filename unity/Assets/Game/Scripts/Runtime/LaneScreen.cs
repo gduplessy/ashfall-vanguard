@@ -105,6 +105,7 @@ namespace Ashfall
         AirstrikeButton _strike; bool _striking; ComboCounter _combo;
         class Card { public HeroDef Hero; public float Energy; public Image Fill, Glow, Portrait, Charge; public TextMeshProUGUI Status; public RectTransform Ribbon; }
         TextMeshProUGUI _banner;
+        int _bannerGen;
 
         public void Init(int level)
         {
@@ -126,8 +127,11 @@ namespace Ashfall
         void OnDestroy()
         {
             if (_world) Destroy(_world.gameObject);
-            if (CameraRig.I) { CameraRig.I.Drift = false; CameraRig.I.ResetPos(); }
-            if (Sfx.I) Sfx.I.Ambience(0);
+            if (GameBoot.I && GameBoot.I.IsActiveScreen(this))
+            {
+                if (CameraRig.I) { CameraRig.I.Drift = false; CameraRig.I.ResetPos(); }
+                if (Sfx.I) Sfx.I.Ambience(0);
+            }
         }
 
         // =====================================================================
@@ -1244,10 +1248,11 @@ namespace Ashfall
 
         IEnumerator BannerRoutine(string text, Color c, float time)
         {
+            int myGen = ++_bannerGen;
             _banner.gameObject.SetActive(true);
             _banner.text = text; _banner.color = c;
             float t = 0;
-            while (t < time)
+            while (t < time && _bannerGen == myGen)
             {
                 t += Time.deltaTime;
                 float k = t / time;
@@ -1255,7 +1260,7 @@ namespace Ashfall
                 _banner.alpha = k < 0.1f ? k / 0.1f : k > 0.85f ? (1 - k) / 0.15f : 1;
                 yield return null;
             }
-            _banner.gameObject.SetActive(false);
+            if (_bannerGen == myGen) _banner.gameObject.SetActive(false);
         }
     }
 
