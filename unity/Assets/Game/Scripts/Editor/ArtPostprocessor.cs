@@ -28,7 +28,7 @@ public class ArtPostprocessor : AssetPostprocessor
 
         var s = new TextureImporterSettings();
         ti.ReadTextureSettings(s);
-        s.spriteMeshType = SpriteMeshType.FullRect;
+        s.spriteMeshType = (unit || name.StartsWith("icon_")) ? SpriteMeshType.Tight : SpriteMeshType.FullRect;
         s.spriteAlignment = (int)(unit ? SpriteAlignment.BottomCenter : SpriteAlignment.Center);
         ti.SetTextureSettings(s);
 

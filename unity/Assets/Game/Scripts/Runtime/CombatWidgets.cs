@@ -38,6 +38,7 @@ namespace Ashfall
         {
             _banner = UI.Title(full, "", fontSize, Art.Orange);
             _banner.rectTransform.HStretch(0.58f, 200);
+            UI.SubCanvas(_banner.rectTransform, raycast: false);
             _banner.fontStyle = FontStyles.Bold | FontStyles.Italic;
             _banner.gameObject.SetActive(false);
         }
@@ -82,6 +83,7 @@ namespace Ashfall
         {
             _onUlt = onUlt;
             Root = UI.Rect(root, "cards").HStretch(0, 270, 20, 20);
+            UI.SubCanvas(Root, raycast: true);
             for (int i = 0; i < heroes.Count; i++)
             {
                 float w = 236, x = (i - (heroes.Count - 1) / 2f) * (w + 20);

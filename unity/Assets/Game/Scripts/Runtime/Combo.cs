@@ -42,6 +42,7 @@ namespace Ashfall
             _rt = (RectTransform)box.transform; _rt.SetParent(root, false);
             _rt.At(0, 0.5f, 320, 190, 28, 250);
             _rt.pivot = new Vector2(0, 0.5f);
+            UI.SubCanvas(_rt, raycast: false);
             _group = box.GetComponent<CanvasGroup>(); _group.alpha = 0; _group.blocksRaycasts = false;
 
             _num = UI.Txt(_rt, "", 104, Color.white, TextAlignmentOptions.Left, true);

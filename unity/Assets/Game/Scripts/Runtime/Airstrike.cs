@@ -28,6 +28,7 @@ namespace Ashfall
             Charge = start; _perSecond = 100f / secondsToCharge; _onFire = onFire;
             var bg = UI.Img(root, Art.Circle, new Color(0.06f, 0.05f, 0.05f, 0.94f), "airstrike");
             _rt = bg.rectTransform; _rt.At(1, 0, 196, 196, -28, 318);
+            UI.SubCanvas(_rt, raycast: true);
             _glow = UI.Img(bg.transform, Art.Glow, Art.Orange, "glow"); _glow.rectTransform.Fill(-70, -70, -70, -70);
             _glow.transform.SetAsFirstSibling(); _glow.gameObject.AddComponent<Pulse>();
             _fill = UI.Img(bg.transform, Art.Ring, Art.Orange, "fill");

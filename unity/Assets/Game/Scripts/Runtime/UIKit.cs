@@ -218,6 +218,13 @@ namespace Ashfall
             r.anchorMin = min; r.anchorMax = max; r.offsetMin = r.offsetMax = Vector2.zero;
         }
 
+        public static Canvas SubCanvas(RectTransform rt, bool raycast = false)
+        {
+            var c = rt.GetComponent<Canvas>() ?? rt.gameObject.AddComponent<Canvas>();
+            if (raycast && rt.GetComponent<GraphicRaycaster>() == null) rt.gameObject.AddComponent<GraphicRaycaster>();
+            return c;
+        }
+
         public static string Num(float v)
         {
             if (v >= 1_000_000) return (v / 1_000_000f).ToString("0.0") + "M";
@@ -251,6 +258,7 @@ namespace Ashfall
         void Awake() { _g = GetComponent<Graphic>(); if (_g) _a = _g.color.a; }
         void Update()
         {
+            if (_g != null && !_g.enabled) return;
             float k = (Mathf.Sin(Time.unscaledTime * Speed) + 1) * 0.5f;
             transform.localScale = Vector3.one * (1 + Amount * k);
             if (_g) { var c = _g.color; c.a = _a * Mathf.Lerp(0.55f, 1f, k); _g.color = c; }

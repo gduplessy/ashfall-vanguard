@@ -2,7 +2,6 @@ using System.Collections;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
-using UnityEngine.Rendering.Universal;
 
 namespace Ashfall
 {
@@ -14,19 +13,20 @@ namespace Ashfall
         class P
         {
             public Transform T; public SpriteRenderer Sr;
-            public Vector2 Vel; public float Life, Max, Grav, Drag, RotVel, S0, S1;
+            public Vector2 Pos, Vel; public float Life, Max, Grav, Drag, RotVel, S0, S1;
             public Color C0, C1; public bool Active; public bool Stretch; public bool CustomScale;
+            public int ActiveIdx = -1;
         }
 
-        class L { public Light2D Light; public float Life, Max, I0; public bool Active; }
         class Txt { public TextMeshPro T; public float Life, Max; public Vector3 Vel; public bool Active; public float Scale; }
 
         const int PoolSize = 900;
+        const int DecalPoolSize = 160;
         readonly List<P> _ps = new List<P>(PoolSize);
-        readonly List<L> _ls = new List<L>();
+        readonly List<P> _activePs = new List<P>(PoolSize);
         readonly List<Txt> _ts = new List<Txt>();
-        readonly List<SpriteRenderer> _decals = new List<SpriteRenderer>();
-        int _next;
+        readonly SpriteRenderer[] _decals = new SpriteRenderer[DecalPoolSize];
+        int _next, _decalCursor;
         Transform _root;
         public bool Ambient;
 
@@ -38,8 +38,15 @@ namespace Ashfall
             {
                 var go = new GameObject("p"); go.transform.SetParent(_root, false);
                 var sr = go.AddComponent<SpriteRenderer>();
-                go.SetActive(false);
+                sr.enabled = false;
                 _ps.Add(new P { T = go.transform, Sr = sr });
+            }
+            for (int i = 0; i < DecalPoolSize; i++)
+            {
+                var go = new GameObject("d"); go.transform.SetParent(_root, false);
+                var sr = go.AddComponent<SpriteRenderer>();
+                sr.sharedMaterial = Art.Lit; sr.sortingOrder = -29000; sr.enabled = false;
+                _decals[i] = sr;
             }
             for (int i = 0; i < 40; i++)
             {
@@ -56,10 +63,11 @@ namespace Ashfall
 
         public void ClearAll()
         {
-            foreach (var p in _ps) { p.Active = false; p.T.gameObject.SetActive(false); }
+            for (int i = 0; i < _activePs.Count; i++) { var p = _activePs[i]; p.Active = false; p.ActiveIdx = -1; p.Sr.enabled = false; }
+            _activePs.Clear();
             foreach (var t in _ts) { t.Active = false; t.T.gameObject.SetActive(false); }
-            foreach (var d in _decals) if (d) Destroy(d.gameObject);
-            _decals.Clear();
+            for (int i = 0; i < DecalPoolSize; i++) if (_decals[i]) _decals[i].enabled = false;
+            _decalCursor = 0;
             Ambient = false;
         }
 
@@ -72,8 +80,15 @@ namespace Ashfall
                 if (!c.Active) { p = c; _next = (_next + i + 1) % PoolSize; break; }
             }
             if (p == null) { p = _ps[_next]; _next = (_next + 1) % PoolSize; } // steal oldest-ish
-            p.Active = true; p.Stretch = false; p.CustomScale = false;
-            p.T.gameObject.SetActive(true);
+            if (!p.Active)
+            {
+                p.Active = true;
+                p.ActiveIdx = _activePs.Count;
+                _activePs.Add(p);
+                p.Sr.enabled = true;
+            }
+            p.Stretch = false; p.CustomScale = false;
+            p.Pos = pos;
             p.T.position = new Vector3(pos.x, pos.y, 0);
             p.T.rotation = Quaternion.Euler(0, 0, rot);
             p.Sr.sprite = s; p.Sr.sharedMaterial = m; p.Sr.sortingOrder = order; p.Sr.color = c0;
@@ -87,16 +102,25 @@ namespace Ashfall
         void Update()
         {
             float dt = Time.deltaTime;
-            for (int i = 0; i < PoolSize; i++)
+            for (int i = _activePs.Count - 1; i >= 0; i--)
             {
-                var p = _ps[i];
-                if (!p.Active) continue;
+                var p = _activePs[i];
                 p.Life += dt;
                 float k = p.Life / p.Max;
-                if (k >= 1) { p.Active = false; p.T.gameObject.SetActive(false); continue; }
+                if (k >= 1f)
+                {
+                    p.Active = false;
+                    p.Sr.enabled = false;
+                    int last = _activePs.Count - 1;
+                    if (i != last) { var tail = _activePs[last]; _activePs[i] = tail; tail.ActiveIdx = i; }
+                    _activePs.RemoveAt(last);
+                    p.ActiveIdx = -1;
+                    continue;
+                }
                 p.Vel.y -= p.Grav * dt;
                 p.Vel *= 1f / (1f + p.Drag * dt);
-                p.T.position += (Vector3)(p.Vel * dt);
+                p.Pos += p.Vel * dt;
+                p.T.position = new Vector3(p.Pos.x, p.Pos.y, 0);
                 if (p.Stretch)
                 {
                     float sp = p.Vel.magnitude;
@@ -111,16 +135,9 @@ namespace Ashfall
                 }
                 p.Sr.color = Color.Lerp(p.C0, p.C1, k);
             }
-            foreach (var l in _ls)
+            for (int i = 0; i < _ts.Count; i++)
             {
-                if (!l.Active) continue;
-                l.Life += dt;
-                float k = l.Life / l.Max;
-                if (k >= 1) { l.Active = false; l.Light.gameObject.SetActive(false); continue; }
-                l.Light.intensity = l.I0 * (1 - k) * (1 - k);
-            }
-            foreach (var t in _ts)
-            {
+                var t = _ts[i];
                 if (!t.Active) continue;
                 t.Life += dt;
                 float k = t.Life / t.Max;
@@ -228,14 +245,15 @@ namespace Ashfall
 
         public void Decal(Vector2 pos, Color c, float size, Sprite s = null)
         {
-            var go = new GameObject("decal");
-            go.transform.position = pos;
-            go.transform.rotation = Quaternion.Euler(0, 0, Random.Range(0, 360));
-            go.transform.localScale = new Vector3(size, size * 0.55f, 1);
-            var sr = go.AddComponent<SpriteRenderer>();
-            sr.sprite = s ?? Art.Splat; sr.color = c; sr.sharedMaterial = Art.Lit; sr.sortingOrder = -29000;
-            _decals.Add(sr);
-            if (_decals.Count > 160) { if (_decals[0]) Destroy(_decals[0].gameObject); _decals.RemoveAt(0); }
+            var sr = _decals[_decalCursor];
+            _decalCursor = (_decalCursor + 1) % DecalPoolSize;
+            var t = sr.transform;
+            t.position = pos;
+            t.rotation = Quaternion.Euler(0, 0, Random.Range(0, 360));
+            t.localScale = new Vector3(size, size * 0.55f, 1);
+            sr.sprite = s ?? Art.Splat;
+            sr.color = c;
+            sr.enabled = true;
         }
 
         public void Explosion(Vector2 pos, float scale, Color tint)
