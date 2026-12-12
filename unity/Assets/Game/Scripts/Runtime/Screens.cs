@@ -414,10 +414,12 @@ namespace Ashfall
             var heroFrame = UI.Panel(card.transform, UI.Chip, out var heroBorder); heroFrame.rectTransform.At(0, 1, 236, 352, 24, -60);
             var heroPic = UI.Pic(heroFrame.transform, null, "hero"); heroPic.preserveAspect = false; heroPic.rectTransform.At(0.5f, 1, 220, 250, 0, -8);
             var heroEmpty = UI.Txt(heroFrame.transform, "+\n<size=40%>ASSIGN\nHERO</size>", 72, new Color(1, 1, 1, 0.35f), TextAlignmentOptions.Center, true); heroEmpty.rectTransform.At(0.5f, 1, 220, 250, 0, -8);
-            var heroName = UI.Txt(heroFrame.transform, "", 24, Color.white, TextAlignmentOptions.Center, true); heroName.rectTransform.At(0.5f, 0, 224, 32, 0, 48);
-            heroName.textWrappingMode = TextWrappingModes.NoWrap; heroName.enableAutoSizing = true; heroName.fontSizeMin = 15; heroName.fontSizeMax = 24;
-            var heroSub = UI.Txt(heroFrame.transform, "", 19, new Color(1f, 0.69f, 0.44f), TextAlignmentOptions.Center, true); heroSub.rectTransform.At(0.5f, 0, 224, 26, 0, 16);
-            heroSub.textWrappingMode = TextWrappingModes.NoWrap; heroSub.enableAutoSizing = true; heroSub.fontSizeMin = 13; heroSub.fontSizeMax = 19;
+            var heroName = UI.Txt(heroFrame.transform, "", 24, Color.white, TextAlignmentOptions.Center, true); heroName.rectTransform.At(0.5f, 0, 224, 30, 0, 66);
+            heroName.textWrappingMode = TextWrappingModes.NoWrap; heroName.enableAutoSizing = true; heroName.fontSizeMin = 14; heroName.fontSizeMax = 24;
+            var heroSub = UI.Txt(heroFrame.transform, "", 18, new Color(1f, 0.69f, 0.44f), TextAlignmentOptions.Center, true); heroSub.rectTransform.At(0.5f, 0, 224, 24, 0, 38);
+            heroSub.textWrappingMode = TextWrappingModes.NoWrap; heroSub.enableAutoSizing = true; heroSub.fontSizeMin = 12; heroSub.fontSizeMax = 18;
+            var heroPassive = UI.Txt(heroFrame.transform, "", 16, Art.TextDim, TextAlignmentOptions.Center, true); heroPassive.rectTransform.At(0.5f, 0, 224, 24, 0, 12);
+            heroPassive.textWrappingMode = TextWrappingModes.NoWrap; heroPassive.enableAutoSizing = true; heroPassive.fontSizeMin = 11; heroPassive.fontSizeMax = 16;
             UI.Clickable(heroFrame, () =>
             {
                 var opts = new List<string> { null };
@@ -476,7 +478,16 @@ namespace Ashfall
                 heroEmpty.gameObject.SetActive(!hasHero);
                 heroName.text = hasHero ? Db.Heroes[sl.heroId].Name : "No hero";
                 heroName.color = hasHero ? Color.white : new Color(1, 1, 1, 0.4f);
+                var u = Db.Units[sl.unitId];
                 heroSub.text = hasHero ? $"LV {s.HeroLevel(sl.heroId)} · {Db.Heroes[sl.heroId].UltName.ToUpperInvariant()}" : "TAP TO ASSIGN";
+                if (hasHero)
+                {
+                    var hDef = Db.Heroes[sl.heroId];
+                    bool aff = hDef.Affinity.HasValue && hDef.Affinity.Value == u.Class;
+                    heroPassive.text = MarchModifiers.DescribePassive(hDef, u.Class);
+                    heroPassive.color = aff ? UI.Good : Art.TextDim;
+                }
+                else { heroPassive.text = ""; }
                 heroBorder.color = hasHero ? new Color(1f, 0.56f, 0.16f, 0.5f) : UI.Hairline;
                 foreach (var kv in types)
                 {
@@ -489,7 +500,6 @@ namespace Ashfall
                 sl.count = Mathf.Min(sl.count, max);
                 suppress = true; slider.maxValue = Mathf.Max(1, max); slider.value = sl.count; slider.interactable = max > 0; suppress = false;
                 countTxt.text = $"{sl.count:N0} <size=70%><color=#8a9096>/ {max:N0}</color></size>";
-                var u = Db.Units[sl.unitId];
                 tierTxt.text = $"TIER {s.tier} {u.Name.ToUpperInvariant()}  ·  CAPACITY {s.Capacity:N0}";
                 var strong = _level.Enemy.Where(e => Counter.Beats(u.Class, Db.Units[e.UnitId].Class)).Select(e => Db.Units[e.UnitId].Name).Distinct().ToList();
                 var weak = _level.Enemy.Where(e => Counter.Beats(Db.Units[e.UnitId].Class, u.Class)).Select(e => Db.Units[e.UnitId].Name).Distinct().ToList();

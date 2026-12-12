@@ -26,7 +26,7 @@ namespace Ashfall
         {
             public SquadSetup Setup; public UnitDef Def; public HeroDef Hero; public int Index;
             public Vector2 Pos, Dest; public object Focus;
-            public float Hp, MaxHp, SoldierHp, Range, Dps, Rate, Splash, Speed, Armor, Spacing, FireAcc;
+            public float Hp, MaxHp, SoldierHp, Range, Dps, Rate, Splash, Speed, Armor, Spacing, FireAcc, LethBonus;
             public int MaxFigures; public float Kills, Dealt;
             public readonly List<SpriteRenderer> Figs = new List<SpriteRenderer>();
             public readonly List<Vector2> FigPos = new List<Vector2>();
@@ -157,7 +157,11 @@ namespace Ashfall
                     case "marksman": q.Range = 8.5f; q.Dps = 4.6f; q.Rate = 1.9f; q.Speed = 3.6f; q.Armor = 0f; q.SoldierHp = 20; q.Spacing = 0.42f; break;
                     default: q.Range = 6.8f; q.Dps = 16f; q.Rate = 0.9f; q.Splash = 1.5f; q.Speed = 3f; q.Armor = 0.4f; q.SoldierHp = 80; q.Spacing = 0.95f; n = Mathf.Max(2, n / 3); break;
                 }
-                q.Dps *= tier * _armory.DamageMult; q.SoldierHp *= tier * 1.35f * _armory.HpMult * _armory.ArenaSizeMult;
+                var bonus = MarchModifiers.ForSquad(m);
+                q.Dps *= tier * _armory.DamageMult * bonus.AtkMult;
+                q.SoldierHp *= tier * 1.35f * _armory.HpMult * _armory.ArenaSizeMult * bonus.HpMult;
+                q.Armor = Mathf.Min(0.70f, q.Armor + bonus.DefBonus);
+                q.LethBonus = bonus.LethBonus;
                 q.MaxFigures = n; q.MaxHp = q.Hp = n * q.SoldierHp;
                 q.Pos = q.Dest = starts[Mathf.Min(i, starts.Length - 1)];
                 var spr = Art.Get(Art.UnitSprite(m.UnitId));
@@ -733,7 +737,8 @@ namespace Ashfall
                 dmg *= 0.4f;
                 Fx.I.Sparks(e.Center, 2, new Color(0.6f, 0.85f, 1f));
             }
-            bool crit = by != null && _armory.CritChance > 0f && Random.value < _armory.CritChance;
+            float critChance = _armory.CritChance + (by != null ? by.LethBonus : 0f);
+            bool crit = by != null && critChance > 0f && Random.value < critChance;
             if (crit)
             {
                 dmg *= 2f;

@@ -115,6 +115,7 @@ namespace Ashfall
         bool _eliteSpawned;
         bool _bossSpawned, _bossDead, _bossEnraged, _over;
         ArmoryBonuses _armory;
+        LaneMarchStats _marchStats;
         bool _endless;
         float _nextEndlessDist, _nextEndlessBossT;
         int _endlessWaveIdx, _endlessBosses, _endlessBiome;
@@ -157,10 +158,12 @@ namespace Ashfall
             _march = save.BuildMarch();
             _rng = new System.Random((_endless ? Random.Range(1, 99999) : _level.Level * 1013) + Random.Range(0, 9999));
             _armory = save.GetArmoryBonuses();
+            _marchStats = MarchModifiers.ForLane(_march);
             int total = _march.Sum(m => m.Count);
-            _startSoldiers = _soldiers = _peak = Mathf.Max(8, Mathf.Round(6f * Mathf.Sqrt(total / 100f))) + _armory.BonusLaneSoldiers;
-            _baseDmg = Db.TierMult(save.tier) * (1f + 0.02f * _march.Where(m => m.HeroId != null).Sum(m => m.HeroLevel)) * _armory.DamageMult;
-            _armor = Mathf.Min(0.6f, _armory.ArmorBonus);
+            _startSoldiers = _soldiers = _peak = Mathf.Round((Mathf.Max(8, Mathf.Round(6f * Mathf.Sqrt(total / 100f))) + _armory.BonusLaneSoldiers) * _marchStats.HpMult);
+            _baseDmg = Db.TierMult(save.tier) * (1f + 0.02f * _march.Where(m => m.HeroId != null).Sum(m => m.HeroLevel)) * _armory.DamageMult * _marchStats.DamageMult;
+            _armor = Mathf.Min(0.6f, _armory.ArmorBonus + _marchStats.StartArmor);
+            _range = _marchStats.RangeMult;
             _rigShare = total > 0 ? _march.Where(m => m.UnitId == "rig").Sum(m => m.Count) / (float)total : 0;
             _sprMarks = Art.Get("troop_marksman"); _sprBrawl = Art.Get("troop_brawler"); _sprRig = Art.Get("troop_rig");
             BuildWorld();
@@ -307,17 +310,24 @@ namespace Ashfall
         void SpawnWave(int n, int L, int waveIdx = 0)
         {
             int zoneLvl = _level.Level;
+            var intel = (!_endless && _level.Enemy != null && _level.Enemy.Count > 0) ? _level.Enemy : null;
             for (int i = 0; i < n; i++)
             {
                 string kind = "shambler";
                 float r = (float)_rng.NextDouble();
-                if (zoneLvl >= 6 && r < 0.08f) kind = "stalker";
-                else if (zoneLvl >= 4 && r < 0.15f) kind = "howler";
-                else if (zoneLvl >= 3 && r < 0.25f) kind = "shielder";
-                else if (zoneLvl >= 2 && r < 0.36f) kind = "bloater";
-                else if (L >= 2 && r < 0.48f + L * 0.008f) kind = "spitter";
-                else if (r > 0.84f) kind = "runner";
-                else if (L >= 2 && r > 0.78f - L * 0.006f) kind = "brute";
+                if (intel != null && r < 0.45f)
+                {
+                    // Honor FormationScreen hostile intel composition
+                    kind = intel[_rng.Next(intel.Count)].UnitId;
+                    if (Db.Units[kind].IsBoss) kind = "shambler";
+                }
+                else if (zoneLvl >= 6 && r < 0.52f) kind = "stalker";
+                else if (zoneLvl >= 4 && r < 0.58f) kind = "howler";
+                else if (zoneLvl >= 3 && r < 0.66f) kind = "shielder";
+                else if (zoneLvl >= 2 && r < 0.74f) kind = "bloater";
+                else if (L >= 2 && r < 0.82f) kind = "spitter";
+                else if (r > 0.90f) kind = "runner";
+                else if (L >= 2 && r > 0.85f) kind = "brute";
                 SpawnZombie(kind, new Vector2(R(-RoadHalf + 0.4f, RoadHalf - 0.4f), 13f + R(0, 5f) + i * 0.15f));
             }
             // Mid-run Mutated Elite bounty
@@ -738,8 +748,10 @@ namespace Ashfall
                     sr.gameObject.SetActive(on);
                     if (on)
                     {
-                        bool rig = _rigShare > 0.05f && i % 9 == 4 && i > 0;
-                        sr.sprite = rig ? _sprRig : (i % 3 == 0 ? _sprBrawl : _sprMarks);
+                        float slotShare = (i % 10) / 10f;
+                        bool rig = _marchStats.HeavyShare > 0.05f && slotShare < _marchStats.HeavyShare * 0.45f && i > 0;
+                        bool brawler = !rig && slotShare < _marchStats.HeavyShare * 0.45f + _marchStats.MeleeShare;
+                        sr.sprite = rig ? _sprRig : (brawler ? _sprBrawl : _sprMarks);
                         float hgt = rig ? 1.1f : 1.15f;
                         float sc = rig ? 1.7f / sr.sprite.bounds.size.x : hgt / sr.sprite.bounds.size.y;
                         sr.transform.localScale = Vector3.one * sc;
@@ -1136,12 +1148,15 @@ namespace Ashfall
         void Damage(Zombie z, float dmg, bool burn, bool ignoreArmor = false)
         {
             if (z.Hp <= 0 || z.T == null) return;
+            if (Db.Units.TryGetValue(z.Kind, out var zDef))
+                dmg *= _marchStats.CounterMultAgainst(zDef.Class);
             if (z.Kind == "shielder" && !ignoreArmor && !burn)
             {
                 dmg *= 0.4f;
                 Fx.I.Sparks((Vector2)z.T.position + Vector2.up * 0.7f, 2, new Color(0.6f, 0.85f, 1f));
             }
-            if (!burn && _armory.CritChance > 0f && Random.value < _armory.CritChance)
+            float critChance = _armory.CritChance + _marchStats.CritBonus;
+            if (!burn && critChance > 0f && Random.value < critChance)
             {
                 dmg *= 2f;
                 Vector2 cp = (Vector2)z.T.position + Vector2.up * (z.Height * 0.75f);
