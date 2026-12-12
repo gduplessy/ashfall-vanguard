@@ -151,18 +151,19 @@ namespace Ashfall
             var bar = UI.Panel(root, Art.Panel, true); bar.rectTransform.HStretch(1, 200, -16, 20);
             var back = UI.Btn(bar.transform, "<", () => { Sfx.I.Play("ui"); GameBoot.I.ShowMenu(); }, UI.Style.Ghost, 50);
             back.GetComponent<RectTransform>().At(0, 0.5f, 110, 110, 20, 0);
-            UI.Title(bar.transform, "Horde Map", 44, Color.white, TextAlignmentOptions.Left).rectTransform.At(0, 1, 600, 60, 150, -22);
+            UI.Title(bar.transform, "Horde Map", 42, Color.white, TextAlignmentOptions.Left).rectTransform.At(0, 1, 360, 56, 150, -20);
             var dev = UI.Btn(bar.transform, s.devUnlock ? "All zones: ON" : "All zones: OFF", () =>
             {
                 s.devUnlock = !s.devUnlock; s.Save(); Sfx.I.Play("ui"); GameBoot.I.ShowMap();
-            }, s.devUnlock ? UI.Style.Primary : UI.Style.Ghost, 20);
-            dev.GetComponent<RectTransform>().At(1, 1, 210, 52, -20, -24);
+            }, s.devUnlock ? UI.Style.Primary : UI.Style.Ghost, 18);
+            dev.GetComponent<RectTransform>().At(1, 1, 185, 50, -18, -22);
             string endlessLbl = s.bestEndlessSeconds > 0 ? $"Endless ({s.bestEndlessSeconds}s)" : "Endless";
-            var endless = UI.Btn(bar.transform, endlessLbl, () => { Sfx.I.Play("ui"); GameBoot.I.ShowEndlessFormation(); }, UI.Style.Danger, 21);
-            endless.GetComponent<RectTransform>().At(1, 1, 220, 52, -242, -24);
-            var troops = UI.Txt(bar.transform, $"<sprite=0>T{s.tier}   Brawler <b>{UI.Num(s.brawler)}</b>   Marksman <b>{UI.Num(s.marksman)}</b>   Rig <b>{UI.Num(s.rig)}</b>", 30, Art.TextDim, TextAlignmentOptions.Left);
-            troops.text = troops.text.Replace("<sprite=0>", "");
-            troops.rectTransform.At(0, 0, 900, 50, 150, 30);
+            var endless = UI.Btn(bar.transform, endlessLbl, () => { Sfx.I.Play("ui"); GameBoot.I.ShowEndlessFormation(); }, UI.Style.Danger, 19);
+            endless.GetComponent<RectTransform>().At(1, 1, 190, 50, -214, -22);
+            var armoryBtn = UI.Btn(bar.transform, $"Armory · {UI.Num(s.scrap)}", () => { Sfx.I.Play("ui"); ShowArmory(); }, UI.Style.Primary, 19);
+            armoryBtn.GetComponent<RectTransform>().At(1, 1, 210, 50, -415, -22);
+            var troops = UI.Txt(bar.transform, $"T{s.tier}   Brawler <b>{UI.Num(s.brawler)}</b>   Marksman <b>{UI.Num(s.marksman)}</b>   Rig <b>{UI.Num(s.rig)}</b>   <color=#ffb070>Scrap <b>{UI.Num(s.scrap)}</b></color>", 26, Art.TextDim, TextAlignmentOptions.Left);
+            troops.rectTransform.At(0, 0, 900, 50, 150, 26);
         }
 
         void Node(RectTransform content, int lvl, Vector2 pos)
@@ -220,6 +221,67 @@ namespace Ashfall
 
             var go = UI.Btn(p.transform, "Prepare March", () => { Sfx.I.Play("ui"); GameBoot.I.ShowFormation(def.Level); }, UI.Style.Primary, 52);
             go.GetComponent<RectTransform>().At(0.5f, 0, 700, 140, 0, 50);
+        }
+
+        void ShowArmory()
+        {
+            if (_sheet) Destroy(_sheet.gameObject);
+            var s = SaveData.Current;
+            var root = GameBoot.I.UiRoot;
+            var dim = UI.Img(root, Art.White, new Color(0, 0, 0, 0.72f), "armoryDim"); dim.type = Image.Type.Simple; dim.rectTransform.Fill();
+            _sheet = dim.rectTransform;
+            UI.Clickable(dim, () => { Destroy(_sheet.gameObject); GameBoot.I.ShowMap(); }, pressScale: false);
+
+            var p = UI.Panel(_sheet, Art.Panel, true); p.rectTransform.Fill(24, 90, 24, 90);
+            p.raycastTarget = true;
+            p.gameObject.AddComponent<Button>().transition = Selectable.Transition.None;
+            UI.Title(p.transform, "Scrap Armory", 50, Color.white, TextAlignmentOptions.Left).rectTransform.At(0, 1, 520, 64, 34, -26);
+            var scrapLbl = UI.Txt(p.transform, $"SCRAP  <b>{UI.Num(s.scrap)}</b>", 34, Art.Orange, TextAlignmentOptions.Right, true);
+            scrapLbl.rectTransform.At(1, 1, 360, 50, -34, -34);
+
+            var scrollRt = UI.Rect(p.transform, "armoryScroll").Fill(20, 140, 20, 110);
+            var scroll = scrollRt.gameObject.AddComponent<ScrollRect>();
+            scroll.horizontal = false; scroll.movementType = ScrollRect.MovementType.Elastic; scroll.decelerationRate = 0.12f;
+            scrollRt.gameObject.AddComponent<RectMask2D>();
+            scrollRt.gameObject.AddComponent<Image>().color = new Color(0, 0, 0, 0.001f);
+            var content = UI.Rect(scrollRt, "content");
+            content.anchorMin = new Vector2(0, 1); content.anchorMax = new Vector2(1, 1); content.pivot = new Vector2(0.5f, 1);
+            content.sizeDelta = new Vector2(0, ArmoryUpgrades.Count * 206 + 16);
+            scroll.content = content;
+
+            for (int i = 0; i < ArmoryUpgrades.Count; i++)
+            {
+                int idx = i;
+                var def = ArmoryUpgrades.Catalog[idx];
+                int cur = ArmoryUpgrades.LevelOf(s.upgrades, def.Stat);
+                int cost = ArmoryUpgrades.CostForNext(cur);
+                bool maxed = cur >= ArmoryUpgrades.MaxLevel;
+                bool canAfford = !maxed && s.scrap >= cost;
+
+                var card = UI.Panel(content, Art.PanelLight, true);
+                card.rectTransform.HStretch(1, 190, -8 - i * 206, 12);
+                UI.Pic(card.transform, Art.Get(def.Icon), "ico").rectTransform.At(0, 0.5f, 116, 116, 20, 0);
+                UI.Txt(card.transform, def.Name.ToUpperInvariant(), 30, Color.white, TextAlignmentOptions.Left, true).rectTransform.At(0, 1, 460, 38, 152, -22);
+                UI.Txt(card.transform, def.PerLevelDesc, 23, Art.TextDim, TextAlignmentOptions.Left).rectTransform.At(0, 1, 480, 34, 152, -62);
+                string pips = "";
+                for (int k = 0; k < ArmoryUpgrades.MaxLevel; k++)
+                    pips += k < cur ? "<color=#ff8f28>●</color> " : "<color=#555a60>○</color> ";
+                UI.Txt(card.transform, $"{pips} <color=#9aa0a6>LV {cur}/{ArmoryUpgrades.MaxLevel}</color>", 26, Color.white, TextAlignmentOptions.Left, true).rectTransform.At(0, 0, 480, 36, 152, 24);
+
+                string btnTxt = maxed ? "MAX" : $"UPGRADE\n{UI.Num(cost)}";
+                var buy = UI.Btn(card.transform, btnTxt, () =>
+                {
+                    if (!s.TryBuyUpgrade(idx)) return;
+                    s.Save();
+                    Sfx.I.Play("combo", 0.7f, 0f);
+                    ShowArmory();
+                }, canAfford ? UI.Style.Primary : UI.Style.Secondary, 24);
+                buy.interactable = canAfford;
+                buy.GetComponent<RectTransform>().At(1, 0.5f, 230, 124, -20, 0);
+            }
+
+            var close = UI.Btn(p.transform, "Close", () => { Sfx.I.Play("ui"); Destroy(_sheet.gameObject); GameBoot.I.ShowMap(); }, UI.Style.Secondary, 40);
+            close.GetComponent<RectTransform>().At(0.5f, 0, 400, 96, 0, 24);
         }
 
         public static void EnemyCard(Transform parent, SquadSetup e, int i, int n, float y)

@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
@@ -325,14 +326,37 @@ namespace Ashfall
         }
     }
 
-    /// <summary>Camera shake + slow cinematic drift.</summary>
+    /// <summary>Camera shake, slow cinematic drift, and pause-safe hit-stop.</summary>
     public class CameraRig : MonoBehaviour
     {
         public static CameraRig I { get; private set; }
         float _trauma; Vector3 _base; public bool Drift;
+        bool _inHitStop; Coroutine _hitStopCo;
         void Awake() { I = this; _base = transform.position; }
+        void OnDisable() { if (_inHitStop) { _inHitStop = false; if (Time.timeScale > 0.01f) Time.timeScale = 1f; } }
         public void Shake(float amount) => _trauma = Mathf.Min(1f, _trauma + amount);
         public void ResetPos() { transform.position = _base; _trauma = 0; }
+        public void HitStop(float unscaledSeconds = 0.045f)
+        {
+            if (Time.timeScale <= 0.01f) return; // NEVER unpause a paused game
+            if (_hitStopCo != null) StopCoroutine(_hitStopCo);
+            _hitStopCo = StartCoroutine(HitStopRoutine(unscaledSeconds));
+        }
+        IEnumerator HitStopRoutine(float sec)
+        {
+            _inHitStop = true;
+            Time.timeScale = 0.08f;
+            try
+            {
+                yield return new WaitForSecondsRealtime(sec);
+            }
+            finally
+            {
+                _inHitStop = false;
+                if (Time.timeScale > 0.01f) Time.timeScale = 1f;
+                _hitStopCo = null;
+            }
+        }
         void LateUpdate()
         {
             float t = Time.time;

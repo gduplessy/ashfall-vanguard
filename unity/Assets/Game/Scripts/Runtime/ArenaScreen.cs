@@ -68,7 +68,8 @@ namespace Ashfall
         float _hpMult, _time, _spawnT = 4f, _crateT = 4f, _bossAtkT = 3.5f;
         float _dmgMult = 1, _rateMult = 1, _armorAdd, _warcryT, _shieldT, _fireFieldT, _empStunT, _slowT;
         Vector2 _fireFieldPos;
-        bool _over;
+        bool _over, _bossEnraged;
+        ArmoryBonuses _armory;
         readonly Dictionary<string, int> _killsByKind = new Dictionary<string, int>();
         ASquad _selected, _drag; bool _pendingTap; int _dragFingerId = -1;
         readonly List<SpriteRenderer> _dragDots = new List<SpriteRenderer>();
@@ -140,6 +141,8 @@ namespace Ashfall
         void BuildSquads()
         {
             var save = SaveData.Current;
+            _armory = save.GetArmoryBonuses();
+            _armorAdd = _armory.ArmorBonus;
             var march = save.BuildMarch();
             Vector2[] starts = { new Vector2(-2.6f, -4.6f), new Vector2(2.6f, -4.6f), new Vector2(0, -6.8f) };
             for (int i = 0; i < march.Count; i++)
@@ -154,7 +157,7 @@ namespace Ashfall
                     case "marksman": q.Range = 8.5f; q.Dps = 4.6f; q.Rate = 1.9f; q.Speed = 3.6f; q.Armor = 0f; q.SoldierHp = 20; q.Spacing = 0.42f; break;
                     default: q.Range = 6.8f; q.Dps = 16f; q.Rate = 0.9f; q.Splash = 1.5f; q.Speed = 3f; q.Armor = 0.4f; q.SoldierHp = 80; q.Spacing = 0.95f; n = Mathf.Max(2, n / 3); break;
                 }
-                q.Dps *= tier; q.SoldierHp *= tier * 1.35f;
+                q.Dps *= tier * _armory.DamageMult; q.SoldierHp *= tier * 1.35f * _armory.HpMult * _armory.ArenaSizeMult;
                 q.MaxFigures = n; q.MaxHp = q.Hp = n * q.SoldierHp;
                 q.Pos = q.Dest = starts[Mathf.Min(i, starts.Length - 1)];
                 var spr = Art.Get(Art.UnitSprite(m.UnitId));
@@ -730,10 +733,17 @@ namespace Ashfall
                 dmg *= 0.4f;
                 Fx.I.Sparks(e.Center, 2, new Color(0.6f, 0.85f, 1f));
             }
+            bool crit = by != null && _armory.CritChance > 0f && Random.value < _armory.CritChance;
+            if (crit)
+            {
+                dmg *= 2f;
+                Fx.I.Sparks(e.Center, 5, new Color(1f, 0.92f, 0.3f));
+            }
             float dealt = Mathf.Min(e.Hp, dmg);
             e.Hp -= dmg; e.Flash = 1;
             if (by != null) by.Dealt += dealt;
-            if (e.Boss || dmg > e.MaxHp * 0.25f) Fx.I.Number(e.Center + Random.insideUnitCircle * 0.6f, UI.Num(dmg), e.Boss ? Color.white : new Color(1f, 0.85f, 0.5f), e.Boss ? 1.1f : 0.8f);
+            if (crit) Fx.I.Number(e.Center + Random.insideUnitCircle * 0.5f, $"CRIT {UI.Num(dmg)}", new Color(1f, 0.92f, 0.25f), e.Boss ? 1.25f : 0.95f);
+            else if (e.Boss || dmg > e.MaxHp * 0.25f) Fx.I.Number(e.Center + Random.insideUnitCircle * 0.6f, UI.Num(dmg), e.Boss ? Color.white : new Color(1f, 0.85f, 0.5f), e.Boss ? 1.1f : 0.8f);
             if (e.Hp > 0) return;
             e.Hp = 0;
             ClearFocus(e);
@@ -758,6 +768,7 @@ namespace Ashfall
             {
                 Fx.I.Explosion(center, 3f, new Color(1f, 0.5f, 0.2f));
                 CameraRig.I.Shake(1f);
+                CameraRig.I.HitStop(0.06f);
                 Sfx.I.Play("boom", 1f, 0);
             }
             e.T.gameObject.AddComponent<DeathFade>();
@@ -807,8 +818,17 @@ namespace Ashfall
                         Sfx.I.Play("slash", 0.8f, 0.1f);
                     }
             }
+            if (!_bossEnraged && b.Hp <= b.MaxHp * 0.5f)
+            {
+                _bossEnraged = true;
+                b.BaseTint = Color.Lerp(b.BaseTint, new Color(1f, 0.45f, 0.4f), 0.45f);
+                Sfx.I.Play("growl", 1f, 0);
+                CameraRig.I.Shake(0.55f);
+                Fx.I.Ring(b.Center, Art.Red, 0.8f, 7.5f, 0.55f);
+                StartCoroutine(Banner("ENRAGED!", Art.Red, 1.1f));
+            }
             if (!_bossBusy) b.Pos = Vector2.MoveTowards(b.Pos, _bossHome, 1.5f * dt);
-            _bossAtkT -= dt;
+            _bossAtkT -= dt * (_bossEnraged ? 1.2f : 1f);
             if (_bossAtkT > 0 || _bossBusy) return;
             float enraged = 1 - b.Hp / b.MaxHp;
             _bossAtkT = Mathf.Lerp(4.2f, 2.9f, enraged);
@@ -1205,6 +1225,7 @@ namespace Ashfall
         IEnumerator Ult(HeroDef h)
         {
             Sfx.I.Play("ult", 0.9f, 0);
+            CameraRig.I.HitStop(0.05f);
             _flash.color = new Color(1, 1, 1, 0.45f);
             var owner = _squads.FirstOrDefault(q => q.Hero == h && !q.Dead) ?? _squads.FirstOrDefault(q => !q.Dead);
             if (owner == null) yield break;
@@ -1409,7 +1430,8 @@ namespace Ashfall
             var heroes = _squads.Where(q => q.Hero != null).Select(q => q.Hero).ToList();
             _ultBar = new HeroUltBar(root, heroes, 25f, h => StartCoroutine(Ult(h)));
 
-            _strike = new AirstrikeButton(root, 100, 28, () => StartCoroutine(AirstrikeRoutine())); // boss fights open with one ready
+            float strikeCd = Mathf.Max(12f, 28f - _armory.AirstrikeCooldownReduction);
+            _strike = new AirstrikeButton(root, 100, strikeCd, () => StartCoroutine(AirstrikeRoutine())); // boss fights open with one ready
             _combo = new ComboCounter(root, 3.2f); // adds trickle in, so the arena chain window is looser
 
             var hint = UI.Txt(root, "DRAG A SQUAD TO MOVE  ·  DRAG ONTO A TARGET TO FOCUS FIRE\nDODGE THE RED CIRCLES  ·  WALK OVER SUPPLY DROPS", 23, new Color(1, 1, 1, 0.85f), TextAlignmentOptions.Center, true);

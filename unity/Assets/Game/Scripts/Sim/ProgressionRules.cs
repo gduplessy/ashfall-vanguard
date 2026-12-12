@@ -32,6 +32,8 @@ namespace Ashfall.Sim
         public bool devUnlock;                      // TEMP testing: every zone selectable; progression unchanged
         public int speed = 1;
         public int bestEndlessSeconds, bestEndlessKills, bestEndlessBosses;
+        public int scrap;
+        public int[] upgrades = new int[ArmoryUpgrades.Count];
 
         public static readonly Row[] SlotRows = { Row.Front, Row.Front, Row.Back };
         public static readonly string[] SlotNames = { "Front Left", "Front Right", "Back Line" };
@@ -73,6 +75,20 @@ namespace Ashfall.Sim
             bestEndlessSeconds = Math.Max(0, bestEndlessSeconds);
             bestEndlessKills = Math.Max(0, bestEndlessKills);
             bestEndlessBosses = Math.Max(0, bestEndlessBosses);
+            scrap = Math.Max(0, scrap);
+            if (upgrades == null || upgrades.Length != ArmoryUpgrades.Count)
+            {
+                var fixedUp = new int[ArmoryUpgrades.Count];
+                if (upgrades != null)
+                    for (int i = 0; i < Math.Min(upgrades.Length, fixedUp.Length); i++)
+                        fixedUp[i] = Math.Max(0, Math.Min(ArmoryUpgrades.MaxLevel, upgrades[i]));
+                upgrades = fixedUp;
+            }
+            else
+            {
+                for (int i = 0; i < upgrades.Length; i++)
+                    upgrades[i] = Math.Max(0, Math.Min(ArmoryUpgrades.MaxLevel, upgrades[i]));
+            }
 
             var playable = new HashSet<string>(Db.PlayableHeroes);
             var cleanHeroes = new List<HeroSave>();
@@ -162,10 +178,27 @@ namespace Ashfall.Sim
             return list;
         }
 
+        public bool TryBuyUpgrade(int index)
+        {
+            if (index < 0 || index >= ArmoryUpgrades.Count) return false;
+            if (upgrades == null || upgrades.Length != ArmoryUpgrades.Count) Sanitize();
+            int cur = upgrades[index];
+            if (cur >= ArmoryUpgrades.MaxLevel) return false;
+            int cost = ArmoryUpgrades.CostForNext(cur);
+            if (scrap < cost) return false;
+            scrap -= cost;
+            upgrades[index] = cur + 1;
+            return true;
+        }
+
+        public ArmoryBonuses GetArmoryBonuses() => ArmoryUpgrades.Compute(upgrades);
+
         /// <summary>Apply battle outcome to progression state. Returns a human-readable reward summary.</summary>
         public List<string> ApplyBattleResult(BattleResult r, LevelDef level)
         {
             var notes = new List<string>();
+            var armory = GetArmoryBonuses();
+            int enemyKills = r.Squads.Where(s => s.Side == Side.Enemy).Sum(s => s.Dead);
             foreach (var s in r.Squads.Where(s => s.Side == Side.Player))
                 AddTroops(s.UnitId, -s.Dead);
             if (r.Winner == Side.Player)
@@ -197,12 +230,18 @@ namespace Ashfall.Sim
                     if (after > before) notes.Add($"{Db.Heroes[h.id].Name} reached level {after}");
                 }
                 notes.Add($"+{xp} hero XP");
+                int earnedScrap = (int)Math.Round((65 + level.Level * 18 + Math.Min(120, enemyKills / 2)) * (first ? 1.0 : 0.55) * armory.ScrapMult);
+                scrap += earnedScrap;
+                notes.Add($"+{earnedScrap} Scrap salvaged");
             }
             else
             {
                 int pity = level.RewardTroops / 4;
                 foreach (var u in Db.PlayerUnits) AddTroops(u, pity);
                 notes.Add($"Survivors regrouped: +{pity} of each troop type");
+                int pityScrap = (int)Math.Round((25 + level.Level * 6 + Math.Min(60, enemyKills / 3)) * armory.ScrapMult);
+                scrap += pityScrap;
+                notes.Add($"+{pityScrap} Scrap salvaged");
             }
             notes.Add("Wounded troops have been treated and returned");
             // Clamp slot counts to what's left.
@@ -215,6 +254,7 @@ namespace Ashfall.Sim
         public List<string> ApplyEndlessResult(int seconds, int kills, int bosses, BattleResult r)
         {
             var notes = new List<string>();
+            var armory = GetArmoryBonuses();
             seconds = Math.Max(0, seconds);
             kills = Math.Max(0, kills);
             bosses = Math.Max(0, bosses);
@@ -230,6 +270,10 @@ namespace Ashfall.Sim
             foreach (var u in Db.PlayerUnits) AddTroops(u, troops);
             notes.Add(newBestTime ? $"NEW BEST SURVIVAL: {seconds}s ({kills} kills, {bosses} alphas)" : $"Survived {seconds}s · Best {bestEndlessSeconds}s");
             notes.Add($"+{troops} of each troop type");
+
+            int earnedScrap = (int)Math.Round((40 + seconds * 2 + kills / 3 + bosses * 80) * armory.ScrapMult);
+            scrap += earnedScrap;
+            notes.Add($"+{earnedScrap} Scrap salvaged");
 
             int xp = 40 + seconds * 2 + bosses * 60;
             foreach (var s in r.Squads.Where(s => s.Side == Side.Player && s.HeroId != null))

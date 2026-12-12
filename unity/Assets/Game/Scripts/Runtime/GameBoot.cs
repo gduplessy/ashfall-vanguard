@@ -105,6 +105,7 @@ namespace Ashfall
 
         public void Clear()
         {
+            Time.timeScale = 1f;
             if (_screen != null) { _screen.SetActive(false); Destroy(_screen); _screen = null; }
             foreach (Transform t in UiFull) { t.gameObject.SetActive(false); Destroy(t.gameObject); }
             foreach (Transform t in UiRoot) { t.gameObject.SetActive(false); Destroy(t.gameObject); }

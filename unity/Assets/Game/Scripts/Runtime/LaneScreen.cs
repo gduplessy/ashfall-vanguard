@@ -113,7 +113,8 @@ namespace Ashfall
         int _kills;
         readonly Dictionary<string, int> _killsByKind = new Dictionary<string, int>();
         bool _eliteSpawned;
-        bool _bossSpawned, _bossDead, _over;
+        bool _bossSpawned, _bossDead, _bossEnraged, _over;
+        ArmoryBonuses _armory;
         bool _endless;
         float _nextEndlessDist, _nextEndlessBossT;
         int _endlessWaveIdx, _endlessBosses, _endlessBiome;
@@ -155,9 +156,11 @@ namespace Ashfall
             var save = SaveData.Current;
             _march = save.BuildMarch();
             _rng = new System.Random((_endless ? Random.Range(1, 99999) : _level.Level * 1013) + Random.Range(0, 9999));
+            _armory = save.GetArmoryBonuses();
             int total = _march.Sum(m => m.Count);
-            _startSoldiers = _soldiers = _peak = Mathf.Max(8, Mathf.Round(6f * Mathf.Sqrt(total / 100f)));
-            _baseDmg = Db.TierMult(save.tier) * (1f + 0.02f * _march.Where(m => m.HeroId != null).Sum(m => m.HeroLevel));
+            _startSoldiers = _soldiers = _peak = Mathf.Max(8, Mathf.Round(6f * Mathf.Sqrt(total / 100f))) + _armory.BonusLaneSoldiers;
+            _baseDmg = Db.TierMult(save.tier) * (1f + 0.02f * _march.Where(m => m.HeroId != null).Sum(m => m.HeroLevel)) * _armory.DamageMult;
+            _armor = Mathf.Min(0.6f, _armory.ArmorBonus);
             _rigShare = total > 0 ? _march.Where(m => m.UnitId == "rig").Sum(m => m.Count) / (float)total : 0;
             _sprMarks = Art.Get("troop_marksman"); _sprBrawl = Art.Get("troop_brawler"); _sprRig = Art.Get("troop_rig");
             BuildWorld();
@@ -536,6 +539,7 @@ namespace Ashfall
         void SpawnBoss()
         {
             _bossSpawned = true;
+            _bossEnraged = false;
             var z = SpawnZombie("brute", new Vector2(0, 14f));
             z.Boss = true;
             z.MaxHp = z.Hp = 1400 * HpMult * (1 + _level.Level * 0.05f);
@@ -1096,6 +1100,7 @@ namespace Ashfall
             Fx.I.Explosion(pos, 2.2f, Art.Orange);
             Fx.I.Ring(pos, Art.Orange, 0.5f, 7.2f, 0.4f);
             CameraRig.I.Shake(0.45f);
+            CameraRig.I.HitStop(0.045f);
             Sfx.I.Play("boom", 0.9f, 0.12f);
             float blastDmg = 350f * HpMult;
             foreach (var z in _zombies)
@@ -1136,6 +1141,13 @@ namespace Ashfall
                 dmg *= 0.4f;
                 Fx.I.Sparks((Vector2)z.T.position + Vector2.up * 0.7f, 2, new Color(0.6f, 0.85f, 1f));
             }
+            if (!burn && _armory.CritChance > 0f && Random.value < _armory.CritChance)
+            {
+                dmg *= 2f;
+                Vector2 cp = (Vector2)z.T.position + Vector2.up * (z.Height * 0.75f);
+                Fx.I.Sparks(cp, 4, new Color(1f, 0.92f, 0.3f));
+                if (z.Boss || dmg > z.MaxHp * 0.3f) Fx.I.Number(cp, "CRIT!", new Color(1f, 0.92f, 0.25f), 0.95f);
+            }
             z.Hp -= dmg;
             z.Flash = 1f;
             if (burn && Random.value < 0.15f) Fx.I.Fire((Vector2)z.T.position + Vector2.up * 0.3f, 0.3f);
@@ -1175,6 +1187,7 @@ namespace Ashfall
             {
                 Fx.I.Explosion(pos + Vector2.up * 2, 2.5f, new Color(1f, 0.5f, 0.2f));
                 CameraRig.I.Shake(0.8f);
+                CameraRig.I.HitStop(0.06f);
                 Sfx.I.Play("boom", 1f, 0);
                 if (_endless)
                 {
@@ -1388,8 +1401,17 @@ namespace Ashfall
             else if (_empStunT <= 0)
             {
                 if (p.y < 3.6f) p.y = Mathf.MoveTowards(p.y, 3.6f, 0.8f * dt);
+                if (!_bossEnraged && z.Hp <= z.MaxHp * 0.5f)
+                {
+                    _bossEnraged = true;
+                    z.BaseTint = new Color(1f, 0.65f, 0.6f);
+                    Sfx.I.Play("growl", 1f, 0);
+                    CameraRig.I.Shake(0.45f);
+                    Fx.I.Ring(p + Vector2.up * 1.5f, Art.Red, 0.6f, 6f, 0.5f);
+                    StartCoroutine(BannerRoutine("ALPHA ENRAGED!", Art.Red, 1.0f));
+                }
                 // Telegraphed slam at the squad's position: move to dodge.
-                z.BossState += dt;
+                z.BossState += dt * (_bossEnraged ? 1.25f : 1f);
                 if (z.BossState > 2.4f)
                 {
                     z.BossState = 0;
@@ -1400,7 +1422,7 @@ namespace Ashfall
             p.x = Mathf.MoveTowards(p.x, _squadX * 0.6f, 0.5f * dt);
             z.T.position = p;
             z.Flash = Mathf.Max(0, z.Flash - dt * 8);
-            z.Sr.color = Color.Lerp(Color.white, new Color(1f, 0.4f, 0.4f), z.Flash);
+            z.Sr.color = Color.Lerp(z.BaseTint, new Color(1f, 0.4f, 0.4f), z.Flash);
             z.Sr.sortingOrder = Mathf.RoundToInt(-p.y * 100);
             z.Shadow.sortingOrder = z.Sr.sortingOrder - 1;
             _bossBar.fillAmount = Mathf.Lerp(_bossBar.fillAmount, Mathf.Clamp01(z.Hp / z.MaxHp), dt * 10);
@@ -1562,6 +1584,7 @@ namespace Ashfall
         IEnumerator UltRoutine(HeroDef h)
         {
             Sfx.I.Play("ult", 0.9f, 0);
+            CameraRig.I.HitStop(0.05f);
             _flash.color = new Color(1, 1, 1, 0.5f);
             Fx.I.Number(SquadPos + Vector2.up * 3f, h.UltName.ToUpperInvariant(), Art.Orange, 1.6f);
             switch (h.Ult)
@@ -1795,7 +1818,8 @@ namespace Ashfall
             var heroes = _march.Where(m => m.HeroId != null).Select(m => Db.Heroes[m.HeroId]).ToList();
             _ultBar = new HeroUltBar(root, heroes, 30f, h => StartCoroutine(UltRoutine(h)));
 
-            _strike = new AirstrikeButton(root, 100, 28, () => StartCoroutine(AirstrikeRoutine()));
+            float strikeCd = Mathf.Max(12f, 28f - _armory.AirstrikeCooldownReduction);
+            _strike = new AirstrikeButton(root, 100, strikeCd, () => StartCoroutine(AirstrikeRoutine()));
             _combo = new ComboCounter(root);
             _combo.OnMilestone = (msg, col) => StartCoroutine(BannerRoutine(msg, col, 0.9f));
 

@@ -29,7 +29,7 @@ Execute in the order below unless dependencies say otherwise. Each executor: rea
 | [014](014-mobile-multitouch-and-responsive-layout.md) | Fix mobile two-thumb multi-touch, stuck Arena drags, responsive 16:9/18:9 layouts & dynamic `SafeArea` | P1 | M | bug | 013 | DONE |
 | [016](016-retire-dead-autobattler-and-refactor-screens.md) | Retire dead auto-battler code, sync docs & `AGENTS.md`, and extract shared combat widgets | P2 | L | tech-debt | 002, 009, 013, 014 | DONE |
 | [022](022-more-maps-biomes-and-endless-mode.md) | **Double the World** — 40 campaign zones (4 new sectors, 4 new bosses, 2 new heroes) + **Endless Horde Mode** | P1 | L | direction | 002, 016, 021 | DONE |
-| [023](023-more-juice-upgrades-and-gamefeel.md) | **More Juice & Meta Loop** — Spendable Scrap Armory upgrades, Hit-Stop, Crits & Boss 50% Enrage phase | P1 | M | direction | 002, 016, 020 | TODO |
+| [023](023-more-juice-upgrades-and-gamefeel.md) | **More Juice & Meta Loop** — Spendable Scrap Armory upgrades, Hit-Stop, Crits & Boss 50% Enrage phase | P1 | M | direction | 002, 016, 020 | DONE |
 | [017](017-direction-formation-tactics-and-passives.md) | Honor Formation troop classes, counters & hero passives/affinity in live combat | P2 | L | direction | 016 | TODO |
 | [018](018-direction-combat-qol-and-balance-records.md) | Combat QoL (Pause/Mute/Auto-Ult/Retreat confirm), live `tools/balance` harness & per-zone stars/weather FX | P2 | M | direction | 016 | TODO |
 
