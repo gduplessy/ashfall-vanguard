@@ -31,6 +31,7 @@ namespace Ashfall.Sim
         public bool autoUlts;
         public bool devUnlock;                      // TEMP testing: every zone selectable; progression unchanged
         public int speed = 1;
+        public int bestEndlessSeconds, bestEndlessKills, bestEndlessBosses;
 
         public static readonly Row[] SlotRows = { Row.Front, Row.Front, Row.Back };
         public static readonly string[] SlotNames = { "Front Left", "Front Right", "Back Line" };
@@ -69,6 +70,9 @@ namespace Ashfall.Sim
             brawler = Math.Max(0, brawler);
             marksman = Math.Max(0, marksman);
             rig = Math.Max(0, rig);
+            bestEndlessSeconds = Math.Max(0, bestEndlessSeconds);
+            bestEndlessKills = Math.Max(0, bestEndlessKills);
+            bestEndlessBosses = Math.Max(0, bestEndlessBosses);
 
             var playable = new HashSet<string>(Db.PlayableHeroes);
             var cleanHeroes = new List<HeroSave>();
@@ -202,6 +206,43 @@ namespace Ashfall.Sim
             }
             notes.Add("Wounded troops have been treated and returned");
             // Clamp slot counts to what's left.
+            for (int i = 0; i < 3; i++)
+                slots[i].count = Math.Min(slots[i].count, Math.Min(Capacity, Available(slots[i].unitId, i)));
+            return notes;
+        }
+
+        /// <summary>Record Endless Horde run results and grant survival-scaled rewards.</summary>
+        public List<string> ApplyEndlessResult(int seconds, int kills, int bosses, BattleResult r)
+        {
+            var notes = new List<string>();
+            seconds = Math.Max(0, seconds);
+            kills = Math.Max(0, kills);
+            bosses = Math.Max(0, bosses);
+            bool newBestTime = seconds > bestEndlessSeconds;
+            bestEndlessSeconds = Math.Max(bestEndlessSeconds, seconds);
+            bestEndlessKills = Math.Max(bestEndlessKills, kills);
+            bestEndlessBosses = Math.Max(bestEndlessBosses, bosses);
+
+            foreach (var s in r.Squads.Where(s => s.Side == Side.Player))
+                AddTroops(s.UnitId, -s.Dead);
+
+            int troops = 120 + seconds * 4 + bosses * 140;
+            foreach (var u in Db.PlayerUnits) AddTroops(u, troops);
+            notes.Add(newBestTime ? $"NEW BEST SURVIVAL: {seconds}s ({kills} kills, {bosses} alphas)" : $"Survived {seconds}s · Best {bestEndlessSeconds}s");
+            notes.Add($"+{troops} of each troop type");
+
+            int xp = 40 + seconds * 2 + bosses * 60;
+            foreach (var s in r.Squads.Where(s => s.Side == Side.Player && s.HeroId != null))
+            {
+                var h = heroes.FirstOrDefault(x => x.id == s.HeroId);
+                if (h == null) continue;
+                int before = Campaign.HeroLevelForXp(h.xp);
+                h.xp += xp;
+                int after = Campaign.HeroLevelForXp(h.xp);
+                if (after > before) notes.Add($"{Db.Heroes[h.id].Name} reached level {after}");
+            }
+            notes.Add($"+{xp} hero XP");
+            notes.Add("Wounded troops have been treated and returned");
             for (int i = 0; i < 3; i++)
                 slots[i].count = Math.Min(slots[i].count, Math.Min(Capacity, Available(slots[i].unitId, i)));
             return notes;

@@ -58,5 +58,12 @@ namespace Ashfall
             Save();
             return notes;
         }
+
+        public List<string> ApplyEndless(int seconds, int kills, int bosses, BattleResult r)
+        {
+            var notes = ApplyEndlessResult(seconds, kills, bosses, r);
+            Save();
+            return notes;
+        }
     }
 }

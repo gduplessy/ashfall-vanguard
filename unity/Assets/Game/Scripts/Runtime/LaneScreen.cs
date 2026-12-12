@@ -109,11 +109,14 @@ namespace Ashfall
         int _weapon, _weaponTierSpawned;
         float _fireRate = 1, _damage = 1, _range = 1, _armor = 0, _baseDmg = 1;
         float _fireAcc, _flameAcc, _minigunSpin, _beamFxAcc;
-        float _warcryT, _shieldT, _firewallT, _frenzyT;
+        float _warcryT, _shieldT, _firewallT, _frenzyT, _empStunT;
         int _kills;
         readonly Dictionary<string, int> _killsByKind = new Dictionary<string, int>();
         bool _eliteSpawned;
         bool _bossSpawned, _bossDead, _over;
+        bool _endless;
+        float _nextEndlessDist, _nextEndlessBossT;
+        int _endlessWaveIdx, _endlessBosses, _endlessBiome;
         Zombie _boss;
         System.Random _rng;
         Sprite _sprMarks, _sprBrawl, _sprRig;
@@ -134,17 +137,37 @@ namespace Ashfall
 
         public void Init(int level)
         {
+            _endless = false;
             _level = Campaign.Get(level);
+            StartRun();
+        }
+
+        public void InitEndless()
+        {
+            _endless = true;
+            int refLvl = Mathf.Max(1, SaveData.Current.cleared);
+            _level = new LevelDef { Level = refLvl, Name = "Endless Horde", Background = "lane_01" };
+            StartRun();
+        }
+
+        void StartRun()
+        {
             var save = SaveData.Current;
             _march = save.BuildMarch();
-            _rng = new System.Random(level * 1013 + Random.Range(0, 9999));
+            _rng = new System.Random((_endless ? Random.Range(1, 99999) : _level.Level * 1013) + Random.Range(0, 9999));
             int total = _march.Sum(m => m.Count);
             _startSoldiers = _soldiers = _peak = Mathf.Max(8, Mathf.Round(6f * Mathf.Sqrt(total / 100f)));
             _baseDmg = Db.TierMult(save.tier) * (1f + 0.02f * _march.Where(m => m.HeroId != null).Sum(m => m.HeroLevel));
             _rigShare = total > 0 ? _march.Where(m => m.UnitId == "rig").Sum(m => m.Count) / (float)total : 0;
             _sprMarks = Art.Get("troop_marksman"); _sprBrawl = Art.Get("troop_brawler"); _sprRig = Art.Get("troop_rig");
             BuildWorld();
-            BuildScript();
+            if (_endless)
+            {
+                _length = 999999f;
+                _nextEndlessDist = 10f;
+                _nextEndlessBossT = 60f;
+            }
+            else BuildScript();
             BuildHud();
             StartCoroutine(Intro());
         }
@@ -236,6 +259,7 @@ namespace Ashfall
             var sr = new GameObject("bg").AddComponent<SpriteRenderer>();
             sr.transform.SetParent(_world, false);
             sr.sprite = s; sr.sharedMaterial = Art.Lit; sr.sortingOrder = -32000;
+            sr.color = Art.StageTint;
             sr.transform.localScale = Vector3.one * scale;
             return sr;
         }
@@ -275,7 +299,7 @@ namespace Ashfall
             _script.Add((_length - 6, SpawnBoss));
         }
 
-        float HpMult => Mathf.Pow(1.13f, _level.Level - 1);
+        float HpMult => _endless ? (1f + _time * 0.032f + _endlessBosses * 0.45f) * Campaign.EnemyHpScale(Mathf.Min(10, _level.Level)) : Campaign.EnemyHpScale(_level.Level);
 
         void SpawnWave(int n, int L, int waveIdx = 0)
         {
@@ -550,9 +574,10 @@ namespace Ashfall
             float scroll = (_bossSpawned && _boss != null && _boss.Hp > 0 && _boss.T.position.y <= 3.6f) ? 0 : ScrollSpeed;
             _dist += scroll * dt;
             ScrollBg(scroll * dt);
-            while (_script_i < _script.Count && _dist >= _script[_script_i].at) { _script[_script_i].spawn(); _script_i++; }
+            if (_endless) UpdateEndlessDirector();
+            else while (_script_i < _script.Count && _dist >= _script[_script_i].at) { _script[_script_i].spawn(); _script_i++; }
 
-            _warcryT -= dt; _shieldT -= dt; _firewallT -= dt; _frenzyT -= dt;
+            _warcryT -= dt; _shieldT -= dt; _firewallT -= dt; _frenzyT -= dt; _empStunT -= dt;
             Fire(dt);
             UpdateBullets(dt);
             UpdateZombies(dt, scroll);
@@ -562,8 +587,44 @@ namespace Ashfall
             UpdateSpits(dt);
             if (_firewallT > 0) Firewall(dt);
 
-            if (_bossDead && !_over) StartCoroutine(End(true));
+            if (!_endless && _bossDead && !_over) StartCoroutine(End(true));
             else if (_soldiers < 1 && !_over) StartCoroutine(End(false));
+        }
+
+        static readonly Color[] EndlessBiomeTints =
+        {
+            Color.white,
+            new Color(0.75f, 0.9f, 1f),
+            new Color(1f, 0.85f, 0.68f),
+            new Color(1f, 0.72f, 0.74f),
+            new Color(0.75f, 0.86f, 0.85f),
+        };
+
+        void UpdateEndlessDirector()
+        {
+            int biome = Mathf.FloorToInt(_time / 60f) % EndlessBiomeTints.Length;
+            if (biome != _endlessBiome)
+            {
+                _endlessBiome = biome;
+                var tc = EndlessBiomeTints[biome];
+                if (_bgA) _bgA.color = tc;
+                if (_bgB) _bgB.color = tc;
+            }
+            if (!_bossSpawned && _time >= _nextEndlessBossT)
+            {
+                _nextEndlessBossT += 60f;
+                SpawnBoss();
+            }
+            if (_dist >= _nextEndlessDist)
+            {
+                int step = _endlessWaveIdx % 5;
+                _endlessWaveIdx++;
+                int effL = _level.Level + _endlessWaveIdx / 2;
+                if (step == 0 || step == 2) { SpawnWave(Mathf.RoundToInt(12 + _endlessWaveIdx * 1.4f), effL, _endlessWaveIdx); _nextEndlessDist += 11f; }
+                else if (step == 1) { SpawnCrateRow(effL, _endlessWaveIdx % 10 == 1 || _weaponTierSpawned < MaxWeaponTier); _nextEndlessDist += 9f; }
+                else if (step == 3) { SpawnGate(effL); _nextEndlessDist += 9f; }
+                else { SpawnCrateRow(effL, false); _nextEndlessDist += 9f; }
+            }
         }
 
         void HandleInput(float dt)
@@ -1112,10 +1173,21 @@ namespace Ashfall
             }
             if (z.Boss)
             {
-                _bossDead = true;
                 Fx.I.Explosion(pos + Vector2.up * 2, 2.5f, new Color(1f, 0.5f, 0.2f));
                 CameraRig.I.Shake(0.8f);
                 Sfx.I.Play("boom", 1f, 0);
+                if (_endless)
+                {
+                    _endlessBosses++;
+                    _bossSpawned = false;
+                    _boss = null;
+                    if (_bossPanel) _bossPanel.gameObject.SetActive(false);
+                    AddSoldiers(10);
+                    _damage *= 1.15f;
+                    StartCoroutine(BannerRoutine($"ALPHA #{_endlessBosses} DOWN!", Art.Orange, 1.2f));
+                    SpawnCrateRow(_level.Level + _endlessBosses * 2, true);
+                }
+                else _bossDead = true;
             }
             z.T.gameObject.AddComponent<DeathFade>();
         }
@@ -1204,6 +1276,12 @@ namespace Ashfall
                 if (z.Hp <= 0 || z.T == null) { _zombies.RemoveAt(i); continue; }
                 var p = (Vector2)z.T.position;
                 if (z.Boss) { UpdateBoss(z, dt); continue; }
+                if (_empStunT > 0)
+                {
+                    z.Flash = Mathf.Max(0, z.Flash - dt * 8);
+                    z.Sr.color = Color.Lerp(new Color(0.45f, 0.9f, 1f), Color.white, z.Flash);
+                    continue;
+                }
                 if (z.Kind == "howler" && p.y <= 7.2f && p.y > _squadY + 2f)
                 {
                     p.y -= scroll * 0.25f * dt;
@@ -1307,7 +1385,7 @@ namespace Ashfall
         {
             var p = (Vector2)z.T.position;
             if (p.y > 3.6f) p.y = Mathf.Max(3.6f, p.y - (ScrollSpeed + z.Walk) * dt);
-            else
+            else if (_empStunT <= 0)
             {
                 if (p.y < 3.6f) p.y = Mathf.MoveTowards(p.y, 3.6f, 0.8f * dt);
                 // Telegraphed slam at the squad's position: move to dodge.
@@ -1547,7 +1625,66 @@ namespace Ashfall
                     _shieldT = 5f;
                     Fx.I.Glow(SquadPos, new Color(0.3f, 0.6f, 1f), CrowdRadius * 3, 0.8f);
                     break;
+                case UltType.EmpStorm:
+                {
+                    _empStunT = Mathf.Max(_empStunT, 2.5f);
+                    var cyan = new Color(0.35f, 0.92f, 1f);
+                    Fx.I.Ring(SquadPos, cyan, 0.5f, 10f, 0.55f);
+                    Sfx.I.Play("arc", 0.9f, 0.05f);
+                    CameraRig.I.Shake(0.35f);
+                    foreach (var z in _zombies.ToList())
+                    {
+                        if (z.Hp <= 0 || z.T == null || z.T.position.y > 13f) continue;
+                        Fx.I.LightningArc(SquadPos + Vector2.up * 0.8f, (Vector2)z.T.position + Vector2.up * z.Height * 0.4f, cyan);
+                        Damage(z, z.Boss ? z.MaxHp * 0.08f : z.MaxHp * 1.2f, false, true);
+                    }
+                    break;
+                }
+                case UltType.TurretDrop:
+                    StartCoroutine(LaneTurretRoutine(SquadPos + Vector2.up * 1.4f));
+                    break;
             }
+        }
+
+        IEnumerator LaneTurretRoutine(Vector2 pos)
+        {
+            var go = new GameObject("turret"); go.transform.SetParent(_world, false);
+            go.transform.position = pos;
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = Art.GetWithFallback("prop_turret", "troop_rig");
+            sr.sharedMaterial = Art.Lit; sr.sortingOrder = Mathf.RoundToInt(-pos.y * 100);
+            sr.color = new Color(0.85f, 0.95f, 1f);
+            go.transform.localScale = Vector3.one * (1.25f / Mathf.Max(0.01f, sr.sprite.bounds.size.x));
+            Fx.I.Ring(pos, Art.Teal, 0.4f, 2.4f, 0.35f);
+            float t = 0f, fireAcc = 0f;
+            while (t < 10f && !_over)
+            {
+                t += Time.deltaTime;
+                fireAcc += Time.deltaTime;
+                if (fireAcc >= 0.18f)
+                {
+                    fireAcc -= 0.18f;
+                    Zombie best = null; float bd = float.MaxValue;
+                    for (int i = 0; i < _zombies.Count; i++)
+                    {
+                        var z = _zombies[i];
+                        if (z.Hp <= 0 || z.T == null || z.T.position.y > 13f) continue;
+                        float d = Vector2.Distance(z.T.position, pos);
+                        if (d < bd) { bd = d; best = z; }
+                    }
+                    if (best != null)
+                    {
+                        Vector2 aim = (Vector2)best.T.position + Vector2.up * best.Height * 0.45f;
+                        Fx.I.Tracer(pos + Vector2.up * 0.5f, aim, new Color(0.5f, 0.95f, 1f), 65f);
+                        Fx.I.MuzzleFlash(pos + Vector2.up * 0.5f, (aim - pos).normalized);
+                        float dmg = Mathf.Max(20f, _soldiers * Weapons[_weapon].Dps * _damage * _baseDmg * 0.08f);
+                        Damage(best, dmg, false, false);
+                        Sfx.I.Play("mg", 0.25f, 0.15f, 0.08f);
+                    }
+                }
+                yield return null;
+            }
+            if (go) { Fx.I.Explosion(pos, 0.6f, Art.Teal); Destroy(go); }
         }
 
         // =====================================================================
@@ -1559,10 +1696,20 @@ namespace Ashfall
             _over = true;
             foreach (var b in _bullets) { b.Active = false; b.T.gameObject.SetActive(false); }
             Sfx.I.Play(won ? "win" : "lose", 0.9f, 0);
-            yield return BannerRoutine(won ? "VICTORY" : "OVERRUN", won ? Art.Orange : Art.Red, 2.2f);
+            yield return BannerRoutine(_endless ? $"SURVIVED {Mathf.RoundToInt(_time)}s" : won ? "VICTORY" : "OVERRUN", _endless || won ? Art.Orange : Art.Red, 2.2f);
             var result = BuildResult(won);
-            var notes = SaveData.Current.Apply(result, _level);
-            notes.Insert(0, $"Finished with {Mathf.CeilToInt(Mathf.Max(0, _soldiers))} soldiers (peak {Mathf.CeilToInt(_peak)}) · {_kills} kills · best combo x{(_combo?.Best ?? 0)} · {Weapons[_weapon].Name}");
+            List<string> notes;
+            if (_endless)
+            {
+                result.Winner = Side.Player; // celebratory Endless summary
+                notes = SaveData.Current.ApplyEndless(Mathf.RoundToInt(_time), _kills, _endlessBosses, result);
+                notes.Insert(0, $"Peak {Mathf.CeilToInt(_peak)} soldiers · {_kills} kills · {_endlessBosses} Alphas · {Weapons[_weapon].Name}");
+            }
+            else
+            {
+                notes = SaveData.Current.Apply(result, _level);
+                notes.Insert(0, $"Finished with {Mathf.CeilToInt(Mathf.Max(0, _soldiers))} soldiers (peak {Mathf.CeilToInt(_peak)}) · {_kills} kills · best combo x{(_combo?.Best ?? 0)} · {Weapons[_weapon].Name}");
+            }
             GameBoot.I.ShowReport(result, _level, notes);
         }
 
@@ -1600,7 +1747,7 @@ namespace Ashfall
             var botShade = UI.Img(full, Art.Gradient, new Color(0, 0, 0, 0.85f), "botShade"); botShade.type = Image.Type.Simple; botShade.rectTransform.HStretch(0, 520); botShade.rectTransform.localScale = new Vector3(1, -1, 1);
 
             // ---- Route progress: zone name, track with squad marker and alpha skull at the end ----
-            var zone = UI.Txt(root, $"<color=#9aa0a6>ZONE {_level.Level}</color>   {_level.Name.ToUpperInvariant()}", 26, Color.white, TextAlignmentOptions.Left, true);
+            var zone = UI.Txt(root, _endless ? "<color=#ff6a50>ENDLESS</color>   HORDE MODE" : $"<color=#9aa0a6>ZONE {_level.Level}</color>   {_level.Name.ToUpperInvariant()}", 26, Color.white, TextAlignmentOptions.Left, true);
             zone.rectTransform.HStretch(1, 34, -24, 32); zone.characterSpacing = 4; zone.textWrappingMode = TextWrappingModes.NoWrap;
             _progressLbl = UI.Txt(root, "", 22, Art.TextDim, TextAlignmentOptions.Right, true); _progressLbl.rectTransform.HStretch(1, 34, -24, 32);
             var track = UI.Img(root, Art.Rounded, new Color(0, 0, 0, 0.6f), "track"); track.rectTransform.HStretch(1, 14, -68, 92);
@@ -1666,11 +1813,11 @@ namespace Ashfall
         void UpdateHud()
         {
             if (_progress == null) return;
-            float prog = Mathf.Clamp01(_dist / _length);
+            float prog = _endless ? ((_time % 60f) / 60f) : Mathf.Clamp01(_dist / _length);
             _progress.fillAmount = prog;
             float tw = ((RectTransform)_progress.transform.parent).rect.width;
             _marker.anchoredPosition = new Vector2(prog * tw, 0);
-            _progressLbl.text = _bossSpawned ? (_bossDead ? "<color=#6ee08a>ALPHA DOWN</color>" : "<color=#ff5c4d>KILL THE ALPHA</color>") : $"{Mathf.RoundToInt(prog * 100)}%";
+            _progressLbl.text = _endless ? $"<color=#ff9a4a>{Mathf.FloorToInt(_time)}s</color> · {_kills} kills" : _bossSpawned ? (_bossDead ? "<color=#6ee08a>ALPHA DOWN</color>" : "<color=#ff5c4d>KILL THE ALPHA</color>") : $"{Mathf.RoundToInt(prog * 100)}%";
             var w = Weapons[_weapon];
             _weaponIcon.sprite = Art.GetWithFallback(w.Icon, w.FallbackIcon);
             _weaponLbl.text = w.Name.ToUpperInvariant();

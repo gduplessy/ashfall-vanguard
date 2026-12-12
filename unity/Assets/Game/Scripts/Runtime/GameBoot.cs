@@ -124,12 +124,14 @@ namespace Ashfall
         public void ShowMenu() => NewScreen<MenuScreen>();
         public void ShowMap() { Art.RerollStageMap(); NewScreen<MapScreen>(); }
         public void ShowFormation(int level) { NewScreen<FormationScreen>().GetComponent<FormationScreen>().Init(level); }
+        public void ShowEndlessFormation() { NewScreen<FormationScreen>().GetComponent<FormationScreen>().InitEndless(); }
         public void ShowBattle(int level)
         {
             // Regular zones: lane push. Boss zones: real-time arena.
             if (Sim.Campaign.Get(level).IsBoss) NewScreen<ArenaScreen>().GetComponent<ArenaScreen>().Init(level);
             else NewScreen<LaneScreen>().GetComponent<LaneScreen>().Init(level);
         }
+        public void ShowEndlessBattle() { NewScreen<LaneScreen>().GetComponent<LaneScreen>().InitEndless(); }
         public void ShowReport(Sim.BattleResult r, Sim.LevelDef level, System.Collections.Generic.List<string> notes)
         { NewScreen<ReportScreen>().GetComponent<ReportScreen>().Init(r, level, notes); }
     }

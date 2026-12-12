@@ -222,4 +222,23 @@ public class ProgressionTests
         Assert.DoesNotThrow(() => s.ApplyBattleResult(r, Campaign.Get(5)));
         Assert.IsTrue(s.Has("ilse"));
     }
+
+    [Test]
+    public void ApplyEndlessResultUpdatesPersonalBestsAndAwardsRewards()
+    {
+        var s = ProgressionState.CreateNew();
+        int brawlerBefore = s.brawler;
+        var notes = s.ApplyEndlessResult(135, 240, 2, MakeResult(Side.Enemy, s, deadPerSquad: 20));
+        Assert.AreEqual(135, s.bestEndlessSeconds);
+        Assert.AreEqual(240, s.bestEndlessKills);
+        Assert.AreEqual(2, s.bestEndlessBosses);
+        Assert.Greater(s.brawler, brawlerBefore);
+        Assert.IsTrue(notes.Any(n => n.Contains("NEW BEST")));
+
+        // Shorter run should preserve prior bests
+        s.ApplyEndlessResult(50, 80, 0, MakeResult(Side.Enemy, s, deadPerSquad: 0));
+        Assert.AreEqual(135, s.bestEndlessSeconds);
+        Assert.AreEqual(240, s.bestEndlessKills);
+        Assert.AreEqual(2, s.bestEndlessBosses);
+    }
 }

@@ -103,14 +103,40 @@ namespace Ashfall
             return Sprite.Create(t, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100, 0, SpriteMeshType.FullRect, new Vector4(b, b, b, b));
         }
 
+        public static Color StageTint { get; private set; } = Color.white;
+
         /// <summary>Stage map for this run: base, _b (night rain) or _c (foggy dawn), rolled when the stage is opened.</summary>
         public static Sprite StageMap(string baseName)
         {
             if (_mapRoll.Key != baseName)
             {
+                StageTint = Color.white;
                 int v = Random.Range(0, 3);
                 string pick = v == 0 ? baseName : baseName + (v == 1 ? "_b" : "_c");
-                if (Resources.Load<Sprite>("Art/" + pick) == null) pick = baseName;
+                if (Resources.Load<Sprite>("Art/" + pick) == null)
+                {
+                    if (Resources.Load<Sprite>("Art/" + baseName) != null)
+                        pick = baseName;
+                    else
+                    {
+                        // Deterministic biome-tinted fallback for Sectors 5-8 until Plan 019 generates bespoke art
+                        bool isArena = baseName.StartsWith("arena_");
+                        int lvl = 1;
+                        int idx = baseName.IndexOf('_');
+                        if (idx >= 0) int.TryParse(baseName.Substring(idx + 1), out lvl);
+                        int wrapped = ((Mathf.Max(1, lvl) - 1) % 20) + 1;
+                        if (isArena && wrapped % 5 != 0) wrapped = ((wrapped - 1) / 5 + 1) * 5;
+                        if (!isArena && wrapped % 5 == 0) wrapped = Mathf.Max(1, wrapped - 1);
+                        string fbBase = (isArena ? "arena_" : "lane_") + wrapped.ToString("00");
+                        string fbPick = v == 0 ? fbBase : fbBase + (v == 1 ? "_b" : "_c");
+                        pick = Resources.Load<Sprite>("Art/" + fbPick) != null ? fbPick : fbBase;
+                        int sector = (Mathf.Max(1, lvl) - 1) / 5;
+                        StageTint = sector == 4 ? new Color(0.75f, 0.9f, 1f) :
+                                    sector == 5 ? new Color(0.72f, 0.85f, 0.88f) :
+                                    sector == 6 ? new Color(1f, 0.85f, 0.68f) :
+                                    sector >= 7 ? new Color(1f, 0.72f, 0.72f) : Color.white;
+                    }
+                }
                 _mapRoll = new KeyValuePair<string, string>(baseName, pick);
             }
             return Get(_mapRoll.Value);
@@ -156,6 +182,33 @@ namespace Ashfall
             if (bespoke != null) { tint = Color.white; return bespoke; }
             tint = new Color(1f, 0.32f, 0.22f);
             return Get("crate_supply") ?? Rounded;
+        }
+
+        public static Sprite BossSprite(string bossId, out Color tint)
+        {
+            var bespoke = Get(bossId, silent: true);
+            if (bespoke != null) { tint = Color.white; return bespoke; }
+            switch (bossId)
+            {
+                case "boss_frostjaw": tint = new Color(0.65f, 0.92f, 1f); return Get("boss_matriarch");
+                case "boss_wyrm": tint = new Color(0.75f, 0.88f, 0.78f); return Get("boss_leviathan");
+                case "boss_helios": tint = new Color(1f, 0.82f, 0.45f); return Get("boss_choir");
+                case "boss_sovereign": tint = new Color(1f, 0.55f, 0.55f); return Get("boss_ironhide");
+                default: tint = Color.white; return Get("boss_matriarch");
+            }
+        }
+
+        public static Sprite HeroPortrait(string heroId)
+        {
+            string fallback = heroId == "volt" ? "hero_juno" : heroId == "kestrel" ? "hero_brick" : "hero_vex";
+            return GetWithFallback(HeroSprite(heroId), fallback);
+        }
+
+        public static Sprite UnitPortrait(string unitId, out Color tint)
+        {
+            if (unitId.StartsWith("boss_")) return BossSprite(unitId, out tint);
+            if (unitId == "brawler" || unitId == "marksman" || unitId == "rig") { tint = Color.white; return Get("troop_" + unitId); }
+            return ZombieSprite(unitId, out tint);
         }
 
         public static string UnitSprite(string unitId) => unitId.StartsWith("boss_") ? unitId :

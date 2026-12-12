@@ -93,7 +93,7 @@ namespace Ashfall
                 card.Glow.gameObject.AddComponent<Pulse>().Amount = 0.04f;
                 var maskRt = UI.Rect(f.transform, "mask").At(0.5f, 1, w - 16, 196, 0, -8);
                 maskRt.gameObject.AddComponent<RectMask2D>();
-                card.Portrait = UI.Pic(maskRt, Art.GetWithFallback(Art.HeroSprite(heroes[i].Id), "hero_vex"), "por");
+                card.Portrait = UI.Pic(maskRt, Art.HeroPortrait(heroes[i].Id), "por");
                 card.Portrait.preserveAspect = false;
                 card.Portrait.rectTransform.Fill();
                 card.Charge = UI.Img(maskRt, Art.White, new Color(1f, 0.56f, 0.16f, 0.28f), "charge");

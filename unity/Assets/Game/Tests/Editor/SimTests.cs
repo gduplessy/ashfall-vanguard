@@ -89,9 +89,10 @@ public class SimTests
     [Test]
     public void BossLevelsHaveBoss()
     {
-        foreach (var l in new[] { 5, 10, 15, 20 })
+        foreach (var l in new[] { 5, 10, 15, 20, 25, 30, 35, 40 })
             Assert.IsTrue(Campaign.Get(l).Enemy.Any(e => Db.Units[e.UnitId].IsBoss));
         Assert.IsFalse(Campaign.Get(4).Enemy.Any(e => Db.Units[e.UnitId].IsBoss));
+        Assert.IsFalse(Campaign.Get(39).Enemy.Any(e => Db.Units[e.UnitId].IsBoss));
     }
 
     [Test]
@@ -147,10 +148,16 @@ public class SimTests
     [Test]
     public void CampaignUnlockHeroMilestones()
     {
+        Assert.AreEqual(40, Campaign.LevelCount);
+        Assert.AreEqual(8, Db.PlayableHeroes.Length);
         Assert.AreEqual("ilse", Campaign.Get(5).UnlockHeroId);
         Assert.AreEqual("sable", Campaign.Get(10).UnlockHeroId);
         Assert.AreEqual("ox", Campaign.Get(15).UnlockHeroId);
+        Assert.AreEqual("volt", Campaign.Get(25).UnlockHeroId);
+        Assert.AreEqual("kestrel", Campaign.Get(35).UnlockHeroId);
         Assert.IsNull(Campaign.Get(1).UnlockHeroId);
         Assert.IsNull(Campaign.Get(20).UnlockHeroId);
+        Assert.IsNull(Campaign.Get(40).UnlockHeroId);
+        Assert.Less(Campaign.Get(40).Enemy[1].Count, 10_000_000);
     }
 }

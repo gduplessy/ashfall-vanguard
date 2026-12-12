@@ -40,7 +40,7 @@ namespace Ashfall
         class AEnemy
         {
             public string Kind; public UnitClass Class; public Transform T; public SpriteRenderer Sr, Shadow;
-            public float Hp, MaxHp, Speed, Radius, Height, Flash, AtkT, Dmg, Phase; public bool Boss, Leaping;
+            public float Hp, MaxHp, Speed, Radius, Height, Flash, AtkT, Dmg, Phase; public bool Boss, Leaping, Untargetable;
             public Color BaseTint = Color.white;
             public Vector2 Pos { get => T.position; set => T.position = value; }
             public Vector2 Center => Pos + new Vector2(0, Height * 0.45f);
@@ -66,7 +66,7 @@ namespace Ashfall
         readonly List<ACrate> _crates = new List<ACrate>();
         AEnemy _boss; Vector2 _bossHome;
         float _hpMult, _time, _spawnT = 4f, _crateT = 4f, _bossAtkT = 3.5f;
-        float _dmgMult = 1, _rateMult = 1, _armorAdd, _warcryT, _shieldT, _fireFieldT;
+        float _dmgMult = 1, _rateMult = 1, _armorAdd, _warcryT, _shieldT, _fireFieldT, _empStunT, _slowT;
         Vector2 _fireFieldPos;
         bool _over;
         readonly Dictionary<string, int> _killsByKind = new Dictionary<string, int>();
@@ -84,7 +84,7 @@ namespace Ashfall
         public void Init(int level)
         {
             _level = Campaign.Get(level);
-            _hpMult = Mathf.Pow(1.13f, level - 1);
+            _hpMult = Campaign.EnemyHpScale(level);
             var bossSetup = _level.Enemy.First(e => Db.Units[e.UnitId].IsBoss);
             _bossId = bossSetup.UnitId; _bossDef = Db.Units[_bossId];
             BuildWorld();
@@ -114,7 +114,7 @@ namespace Ashfall
             var spr = Art.StageMap(_level.Background);
             var bg = new GameObject("bg").AddComponent<SpriteRenderer>();
             bg.transform.SetParent(_world, false);
-            bg.sprite = spr; bg.sharedMaterial = Art.Unlit; bg.sortingOrder = -32000; bg.color = new Color(0.78f, 0.8f, 0.88f);
+            bg.sprite = spr; bg.sharedMaterial = Art.Unlit; bg.sortingOrder = -32000; bg.color = new Color(0.78f, 0.8f, 0.88f) * Art.StageTint;
             bg.transform.localScale = Vector3.one * Mathf.Max(w * 1.06f / spr.bounds.size.x, h * 1.04f / spr.bounds.size.y);
             // Arena boundary hint
             var floor = new GameObject("floorGlow").AddComponent<SpriteRenderer>();
@@ -192,7 +192,7 @@ namespace Ashfall
         {
             var go = new GameObject("boss"); go.transform.SetParent(_world, false);
             var b = new AEnemy { Kind = _bossId, Class = _bossDef.Class, T = go.transform, Boss = true, Radius = 1.7f, Height = 5.2f };
-            b.Sr = go.AddComponent<SpriteRenderer>(); b.Sr.sprite = Art.Get(_bossId); b.Sr.sharedMaterial = Art.Lit;
+            b.Sr = go.AddComponent<SpriteRenderer>(); b.Sr.sprite = Art.BossSprite(_bossId, out b.BaseTint); b.Sr.sharedMaterial = Art.Lit; b.Sr.color = b.BaseTint;
             go.transform.localScale = Vector3.one * (b.Height / b.Sr.sprite.bounds.size.y);
             var sh = new GameObject("sh").AddComponent<SpriteRenderer>(); sh.transform.SetParent(go.transform, false);
             sh.sprite = Art.Shadow; sh.sharedMaterial = Art.Unlit; sh.color = new Color(0, 0, 0, 0.6f);
@@ -228,7 +228,7 @@ namespace Ashfall
             if (_over) { if (_drag != null || _pendingTap || _dragFingerId >= 0) CancelDrag(); return; }
             if (_drag != null && _drag.Dead) CancelDrag();
             _time += dt;
-            _warcryT -= dt; _shieldT -= dt; _fireFieldT -= dt;
+            _warcryT -= dt; _shieldT -= dt; _fireFieldT -= dt; _empStunT -= dt; _slowT -= dt;
 
             HandleInput();
             foreach (var q in _squads) if (!q.Dead) { MoveSquad(q, dt); FireSquad(q, dt); }
@@ -346,7 +346,7 @@ namespace Ashfall
 
         object TargetAt(Vector2 wp)
         {
-            var e = _enemies.Where(x => x.Hp > 0 && Vector2.Distance(x.Center, wp) < x.Radius + (x.Boss ? 1.2f : 0.7f)).OrderBy(x => Vector2.Distance(x.Center, wp)).FirstOrDefault();
+            var e = _enemies.Where(x => x.Hp > 0 && !x.Untargetable && Vector2.Distance(x.Center, wp) < x.Radius + (x.Boss ? 1.2f : 0.7f)).OrderBy(x => Vector2.Distance(x.Center, wp)).FirstOrDefault();
             if (e != null) return e;
             return _crates.FirstOrDefault(c => c.Landed && c.Hp > 0 && Vector2.Distance((Vector2)c.T.position + Vector2.up * 0.4f, wp) < 1.1f);
         }
@@ -369,7 +369,7 @@ namespace Ashfall
 
         // ---------------------------------------------------------------- squads
         static Vector2 TargetPos(object t) => t is AEnemy e ? e.Center : (Vector2)((ACrate)t).T.position + Vector2.up * 0.4f;
-        static bool TargetAlive(object t) => t is AEnemy e ? e.Hp > 0 && e.T != null : t is ACrate c && c.T != null && c.Hp > 0;
+        static bool TargetAlive(object t) => t is AEnemy e ? e.Hp > 0 && e.T != null && !e.Untargetable : t is ACrate c && c.T != null && c.Hp > 0;
         void ClearFocus(object target)
         {
             foreach (var q in _squads)
@@ -394,7 +394,8 @@ namespace Ashfall
                 else goal = q.Pos;
             }
             goal = new Vector2(Mathf.Clamp(goal.x, -HalfW, HalfW), Mathf.Clamp(goal.y, MinY, MaxY + 1.5f));
-            q.Pos = Vector2.MoveTowards(q.Pos, goal, q.Speed * dt);
+            float spd = q.Speed * (_slowT > 0 ? 0.55f : 1f);
+            q.Pos = Vector2.MoveTowards(q.Pos, goal, spd * dt);
             if (q.Focus != null) q.Dest = q.Pos;
             // Walk over crates to open them.
             foreach (var c in _crates) if (c.Landed && c.Hp > 0 && Vector2.Distance(c.T.position, q.Pos) < q.Radius + 0.6f) OpenCrate(c, q);
@@ -407,7 +408,7 @@ namespace Ashfall
             AEnemy best = null; float bs = float.MaxValue;
             foreach (var e in _enemies)
             {
-                if (e.Hp <= 0) continue;
+                if (e.Hp <= 0 || e.Untargetable) continue;
                 float d = Vector2.Distance(e.Center, q.Center) - e.Radius;
                 if (d > q.Range + q.Radius) continue;
                 float score = d - (Counter.Beats(q.Def.Class, e.Class) ? 2f : 0) + (e.Boss ? 1.5f : 0);
@@ -597,6 +598,7 @@ namespace Ashfall
                 var e = _enemies[i];
                 if (e.Hp <= 0 || e.T == null) { _enemies.RemoveAt(i); continue; }
                 if (e.Boss || e.Leaping) continue;
+                if (_empStunT > 0) continue;
                 var target = _squads.Where(q => !q.Dead).OrderBy(q => Vector2.Distance(q.Center, e.Center)).FirstOrDefault();
                 if (target == null) continue;
                 float d = Vector2.Distance(target.Center, e.Pos);
@@ -790,6 +792,7 @@ namespace Ashfall
         {
             var b = _boss;
             if (b.Hp <= 0) return;
+            if (_empStunT > 0) return;
             // Melee anything that walks up to it.
             b.AtkT -= dt;
             if (b.AtkT <= 0)
@@ -816,6 +819,10 @@ namespace Ashfall
                     case "boss_matriarch": StartCoroutine(Brood()); break;
                     case "boss_ironhide": StartCoroutine(Charge()); break;
                     case "boss_choir": StartCoroutine(Scream()); break;
+                    case "boss_frostjaw": StartCoroutine(FrostBarrage()); break;
+                    case "boss_wyrm": StartCoroutine(Burrow()); break;
+                    case "boss_helios": StartCoroutine(SolarSweep()); break;
+                    case "boss_sovereign": StartCoroutine(SovereignPhase()); break;
                     default: StartCoroutine(Quake()); break;
                 }
         }
@@ -961,6 +968,138 @@ namespace Ashfall
             CameraRig.I.Shake(0.3f);
             Sfx.I.Play("boom", 0.7f, 0.2f, 0.05f);
             AreaHit(at, 1.7f, 0.17f, 0, new Color(1f, 0.5f, 0.2f));
+        }
+
+        IEnumerator FrostBarrage()
+        {
+            _bossBusy = true;
+            Sfx.I.Play("growl", 1f, 0.2f);
+            yield return Banner("FROST BARRAGE", new Color(0.55f, 0.9f, 1f), 0.8f);
+            if (_over || _boss == null || _boss.Hp <= 0 || _boss.T == null) { _bossBusy = false; yield break; }
+            for (int i = 0; i < 4; i++)
+            {
+                if (_over || _boss == null || _boss.Hp <= 0) break;
+                var q = RandomSquad();
+                Vector2 at = q != null ? q.Pos : new Vector2(Random.Range(-HalfW, HalfW), Random.Range(MinY, MaxY));
+                StartCoroutine(FrostRingHit(at));
+                yield return new WaitForSeconds(0.35f);
+            }
+            _bossBusy = false;
+        }
+
+        IEnumerator FrostRingHit(Vector2 at)
+        {
+            var ice = new Color(0.45f, 0.88f, 1f);
+            yield return Telegraph(at, 2.2f, 1.35f, ice);
+            if (_over) yield break;
+            Fx.I.Ring(at, ice, 0.5f, 4.6f, 0.45f);
+            Fx.I.Explosion(at, 1.1f, ice);
+            Sfx.I.Play("boom", 0.65f, 0.25f, 0.05f);
+            bool hitAny = false;
+            foreach (var q in _squads)
+                if (!q.Dead && Vector2.Distance(q.Pos, at) < 2.2f + q.Radius * 0.6f)
+                { hitAny = true; HurtSquad(q, q.MaxHp * 0.16f, at); }
+            if (hitAny) _slowT = Mathf.Max(_slowT, 2.5f);
+        }
+
+        IEnumerator Burrow()
+        {
+            var q = RandomSquad(); if (q == null) yield break;
+            _bossBusy = true;
+            Sfx.I.Play("growl", 1f, -0.1f);
+            _boss.Untargetable = true;
+            if (_boss.Sr) _boss.Sr.enabled = false;
+            if (_boss.Shadow) _boss.Shadow.enabled = false;
+            ClearFocus(_boss);
+            Fx.I.Explosion(_boss.Pos, 1.5f, new Color(0.55f, 0.45f, 0.35f));
+            var targetPos = q.Pos;
+            yield return Telegraph(targetPos, 2.4f, 1.2f, new Color(1f, 0.45f, 0.15f));
+            if (_boss != null && _boss.T != null)
+            {
+                _boss.Untargetable = false;
+                if (_boss.Sr) _boss.Sr.enabled = true;
+                if (_boss.Shadow) _boss.Shadow.enabled = true;
+            }
+            if (_over || _boss == null || _boss.Hp <= 0 || _boss.T == null) { _bossBusy = false; yield break; }
+            _boss.Pos = new Vector2(Mathf.Clamp(targetPos.x, -HalfW, HalfW), Mathf.Clamp(targetPos.y, MinY, MaxY + 1.5f));
+            Fx.I.Explosion(_boss.Pos, 2.1f, new Color(0.9f, 0.55f, 0.25f));
+            for (int i = 0; i < 12; i++) Fx.I.Debris(_boss.Pos, new Color(0.4f, 0.36f, 0.3f));
+            CameraRig.I.Shake(0.75f);
+            Sfx.I.Play("boom", 1f, 0f);
+            AreaHit(_boss.Pos, 2.4f, 0.23f, 0, new Color(1f, 0.5f, 0.2f));
+            yield return new WaitForSeconds(1.5f);
+            _bossBusy = false;
+        }
+
+        IEnumerator SolarSweep()
+        {
+            _bossBusy = true;
+            Sfx.I.Play("growl", 1f, 0.2f);
+            yield return Banner("SOLAR SWEEP", new Color(1f, 0.72f, 0.2f), 0.75f);
+            if (_over || _boss == null || _boss.Hp <= 0 || _boss.T == null) { _bossBusy = false; yield break; }
+            var beam = new GameObject("solarBeam").AddComponent<SpriteRenderer>();
+            beam.transform.SetParent(_world, false);
+            beam.sprite = Art.White; beam.sharedMaterial = Art.AdditiveHot; beam.sortingOrder = 28500;
+            float startDeg = -150f, endDeg = -30f;
+            if (Random.value < 0.5f) { var tmp = startDeg; startDeg = endDeg; endDeg = tmp; }
+            float beamLen = 14f;
+            float t = 0f;
+            while (t < 1.0f && !_over && _boss != null && _boss.Hp > 0 && _boss.T != null)
+            {
+                t += Time.deltaTime;
+                float rad = startDeg * Mathf.Deg2Rad;
+                Vector2 dir = new Vector2(Mathf.Cos(rad), Mathf.Sin(rad));
+                beam.transform.position = _boss.Center + dir * (beamLen * 0.5f);
+                beam.transform.rotation = Quaternion.Euler(0, 0, startDeg);
+                beam.transform.localScale = new Vector3(beamLen / Art.White.bounds.size.x, 0.55f / Art.White.bounds.size.y, 1);
+                beam.color = new Color(1f, 0.55f, 0.1f, 0.22f + 0.15f * Mathf.Sin(t * 26f));
+                yield return null;
+            }
+            t = 0f;
+            float sweepDur = 1.6f;
+            var hit = new HashSet<ASquad>();
+            Sfx.I.Play("laser", 0.8f, 0.05f);
+            while (t < sweepDur && !_over && _boss != null && _boss.Hp > 0 && _boss.T != null)
+            {
+                t += Time.deltaTime;
+                float deg = Mathf.Lerp(startDeg, endDeg, t / sweepDur);
+                float rad = deg * Mathf.Deg2Rad;
+                Vector2 dir = new Vector2(Mathf.Cos(rad), Mathf.Sin(rad));
+                Vector2 origin = _boss.Center;
+                beam.transform.position = origin + dir * (beamLen * 0.5f);
+                beam.transform.rotation = Quaternion.Euler(0, 0, deg);
+                beam.transform.localScale = new Vector3(beamLen / Art.White.bounds.size.x, 1.05f / Art.White.bounds.size.y, 1);
+                beam.color = new Color(1f, 0.82f, 0.3f, 0.95f);
+                foreach (var sq in _squads)
+                {
+                    if (sq.Dead || hit.Contains(sq)) continue;
+                    Vector2 rel = sq.Center - origin;
+                    float proj = Vector2.Dot(rel, dir);
+                    if (proj > 0 && proj < beamLen)
+                    {
+                        float perp = Mathf.Abs(rel.x * (-dir.y) + rel.y * dir.x);
+                        if (perp < 0.75f + sq.Radius * 0.5f)
+                        {
+                            hit.Add(sq);
+                            HurtSquad(sq, sq.MaxHp * 0.20f, origin);
+                            Fx.I.Explosion(sq.Center, 0.9f, new Color(1f, 0.75f, 0.2f));
+                        }
+                    }
+                }
+                yield return null;
+            }
+            if (beam) Destroy(beam.gameObject);
+            _bossBusy = false;
+        }
+
+        IEnumerator SovereignPhase()
+        {
+            int pick = (_bossAttackCount / 2) % 3;
+            if (pick == 0) yield return Brood();
+            else if (pick == 1) yield return SolarSweep();
+            else yield return Quake();
+            if (_boss != null && _boss.Hp > 0 && _boss.Hp < _boss.MaxHp * 0.5f)
+                _bossAtkT = Mathf.Min(_bossAtkT, 2.2f);
         }
 
         // ---------------------------------------------------------------- crates
@@ -1137,7 +1276,68 @@ namespace Ashfall
                 case UltType.Bulwark:
                     _shieldT = 5f;
                     break;
+                case UltType.EmpStorm:
+                {
+                    _empStunT = Mathf.Max(_empStunT, 2.5f);
+                    _bossAtkT = Mathf.Max(_bossAtkT, 0f) + 2.5f;
+                    var cyan = new Color(0.35f, 0.92f, 1f);
+                    Fx.I.Ring(owner.Center, cyan, 0.5f, 10f, 0.55f);
+                    Sfx.I.Play("arc", 0.9f, 0.05f);
+                    CameraRig.I.Shake(0.35f);
+                    foreach (var e in _enemies.ToList())
+                    {
+                        if (e.Hp <= 0 || e.T == null || e.Untargetable) continue;
+                        Fx.I.LightningArc(owner.Center, e.Center, cyan);
+                        DamageEnemy(e, e.Boss ? e.MaxHp * 0.06f : e.MaxHp * 0.9f, owner, ignoreArmor: true);
+                    }
+                    if (_boss != null && _boss.Hp > 0 && _boss.T != null)
+                        Fx.I.Number(_boss.Center + Vector2.up * 2.2f, "EMP STUN!", cyan, 1.4f);
+                    break;
+                }
+                case UltType.TurretDrop:
+                    StartCoroutine(ArenaTurretRoutine(owner.Pos + Vector2.up * 1.1f, owner));
+                    break;
             }
+        }
+
+        IEnumerator ArenaTurretRoutine(Vector2 pos, ASquad owner)
+        {
+            var go = new GameObject("turret"); go.transform.SetParent(_world, false);
+            go.transform.position = pos;
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = Art.GetWithFallback("prop_turret", "troop_rig");
+            sr.sharedMaterial = Art.Lit; sr.sortingOrder = Mathf.RoundToInt(-pos.y * 100);
+            sr.color = new Color(0.85f, 0.95f, 1f);
+            go.transform.localScale = Vector3.one * (1.25f / Mathf.Max(0.01f, sr.sprite.bounds.size.x));
+            Fx.I.Ring(pos, Art.Teal, 0.4f, 2.4f, 0.35f);
+            float t = 0f, fireAcc = 0f;
+            float shotDmg = (owner != null ? owner.Dps * Mathf.Max(2, owner.Alive) : 200f) * 0.28f;
+            while (t < 10f && !_over)
+            {
+                t += Time.deltaTime;
+                fireAcc += Time.deltaTime;
+                if (fireAcc >= 0.18f)
+                {
+                    fireAcc -= 0.18f;
+                    AEnemy best = null; float bd = float.MaxValue;
+                    for (int i = 0; i < _enemies.Count; i++)
+                    {
+                        var e = _enemies[i];
+                        if (e.Hp <= 0 || e.T == null || e.Untargetable) continue;
+                        float d = Vector2.Distance(e.Center, pos);
+                        if (d < bd) { bd = d; best = e; }
+                    }
+                    if (best != null)
+                    {
+                        Fx.I.Tracer(pos + Vector2.up * 0.5f, best.Center, new Color(0.5f, 0.95f, 1f), 65f);
+                        Fx.I.MuzzleFlash(pos + Vector2.up * 0.5f, (best.Center - pos).normalized);
+                        DamageEnemy(best, shotDmg, owner, ignoreArmor: false);
+                        Sfx.I.Play("mg", 0.25f, 0.15f, 0.08f);
+                    }
+                }
+                yield return null;
+            }
+            if (go) { Fx.I.Explosion(pos, 0.6f, Art.Teal); Destroy(go); }
         }
 
         void FireField(float dt)
@@ -1190,7 +1390,8 @@ namespace Ashfall
             var bp = UI.Panel(root, new Color(0.12f, 0.02f, 0.02f, 0.9f), out var bpBorder); bp.rectTransform.HStretch(1, 120, -20, 24);
             bpBorder.color = new Color(1f, 0.3f, 0.25f, 0.5f);
             var por = UI.Img(bp.transform, Art.Circle, new Color(0.3f, 0.04f, 0.03f), "por"); por.rectTransform.At(0, 0.5f, 96, 96, 12, 0);
-            UI.Pic(por.transform, Art.Get(_bossId), "boss").rectTransform.Fill(6, 4, 6, 4);
+            var bossPor = UI.Pic(por.transform, Art.BossSprite(_bossId, out var bossPorTint), "boss");
+            bossPor.color = bossPorTint; bossPor.rectTransform.Fill(6, 4, 6, 4);
             UI.Label(bp.transform, $"Zone {_level.Level} · Boss", new Color(1f, 0.55f, 0.5f)).rectTransform.At(0, 1, 500, 24, 124, -14);
             var nm = UI.Txt(bp.transform, _bossDef.Name.ToUpperInvariant(), 34, Color.white, TextAlignmentOptions.Left, true); nm.rectTransform.At(0, 1, 560, 40, 124, -36); nm.characterSpacing = 4;
             _bossHpTxt = UI.Txt(bp.transform, "", 22, Art.TextDim, TextAlignmentOptions.Right, true); _bossHpTxt.rectTransform.At(1, 1, 300, 30, -20, -40);
