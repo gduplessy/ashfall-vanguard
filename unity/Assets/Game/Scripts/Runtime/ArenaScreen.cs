@@ -312,6 +312,11 @@ namespace Ashfall
         // ---------------------------------------------------------------- squads
         static Vector2 TargetPos(object t) => t is AEnemy e ? e.Center : (Vector2)((ACrate)t).T.position + Vector2.up * 0.4f;
         static bool TargetAlive(object t) => t is AEnemy e ? e.Hp > 0 && e.T != null : t is ACrate c && c.T != null && c.Hp > 0;
+        void ClearFocus(object target)
+        {
+            foreach (var q in _squads)
+                if (q.Focus == target) q.Focus = null;
+        }
 
         void MoveSquad(ASquad q, float dt)
         {
@@ -391,7 +396,7 @@ namespace Ashfall
                         var from = q.FigPos[i] + new Vector2(0, 0.6f);
                         Fx.I.Lob(from, tp + Random.insideUnitCircle * 0.3f, new Color(1f, 0.6f, 0.25f), 0.35f);
                     }
-                    StartCoroutine(Delayed(0.35f, () => { Fx.I.Explosion(tp, 0.9f, new Color(1f, 0.55f, 0.2f)); Sfx.I.Play("boom", 0.45f, 0.15f, 0.05f); }));
+                    StartCoroutine(Delayed(0.35f, () => { Fx.I.Explosion(tp, 0.9f, new Color(1f, 0.55f, 0.2f)); Sfx.I.Play("boom", 0.45f, 0.15f, 0.05f); }, allowAfterVictory: true));
                     break;
             }
 
@@ -415,15 +420,20 @@ namespace Ashfall
             for (int i = 0; i < q.Alive; i++) q.FigPos[i] = Vector2.Lerp(q.FigPos[i], tp - new Vector2(0, 0.4f), 0.35f);
         }
 
-        IEnumerator Delayed(float t, System.Action a) { yield return new WaitForSeconds(t); if (!_over || _boss.Hp <= 0) a(); }
+        IEnumerator Delayed(float t, System.Action a, bool allowAfterVictory = false)
+        {
+            yield return new WaitForSeconds(t);
+            if (!_over || (allowAfterVictory && _boss != null && _boss.Hp <= 0)) a();
+        }
 
         void UpdateSquadVisuals(float dt)
         {
             foreach (var q in _squads)
             {
                 int alive = q.Alive;
+                if (q.Focus != null && !TargetAlive(q.Focus)) q.Focus = null;
                 object face = q.Focus ?? (object)PickTargetSafe(q);
-                Vector2 faceAt = face != null ? TargetPos(face) : q.Center + Vector2.up;
+                Vector2 faceAt = (face != null && TargetAlive(face)) ? TargetPos(face) : q.Center + Vector2.up;
                 for (int i = 0; i < q.Figs.Count; i++)
                 {
                     var sr = q.Figs[i];
@@ -570,16 +580,20 @@ namespace Ashfall
             Fx.I.Tracer(_boss.Pos + new Vector2(-1.5f, -14), _boss.Pos + new Vector2(-1.5f, 10), jet, 70f);
             Fx.I.Tracer(_boss.Pos + new Vector2(1.5f, -14), _boss.Pos + new Vector2(1.5f, 10), jet, 70f);
             yield return new WaitForSeconds(0.25f);
+            if (_over) { _striking = false; yield break; }
             var hot = new Color(1f, 0.5f, 0.2f);
             foreach (var e in _enemies.Where(x => !x.Boss && x.Hp > 0).ToList())
             {
+                if (_over) break;
+                if (e.T == null || e.Hp <= 0) continue;
                 Fx.I.Explosion(e.Center, 0.8f, hot);
                 DamageEnemy(e, e.MaxHp * 4f + 50f, null);
                 Sfx.I.Play("boom", 0.45f, 0.15f);
                 yield return new WaitForSeconds(0.04f);
             }
-            foreach (var c in _crates.Where(c => c.Landed && c.Hp > 0).ToList()) DamageCrate(c, c.Hp + 1, null);
-            for (int i = 0; i < 6 && !_over && _boss.Hp > 0; i++)
+            if (!_over)
+                foreach (var c in _crates.Where(c => c.Landed && c.Hp > 0).ToList()) DamageCrate(c, c.Hp + 1, null);
+            for (int i = 0; i < 6 && !_over && _boss != null && _boss.T != null && _boss.Hp > 0; i++)
             {
                 var p = _boss.Center + new Vector2(Random.Range(-1.6f, 1.6f), -1.5f + i * 0.6f);
                 Fx.I.Explosion(p, 1.2f, hot);
@@ -589,7 +603,7 @@ namespace Ashfall
                 _flash.color = new Color(1, 0.8f, 0.6f, 0.2f);
                 yield return new WaitForSeconds(0.09f);
             }
-            if (_boss.Hp > 0)
+            if (!_over && _boss != null && _boss.T != null && _boss.Hp > 0)
             {
                 _bossAtkT = Mathf.Max(_bossAtkT, 0) + 4.5f; // stunned: next attack is delayed
                 Fx.I.Number(_boss.Center + Vector2.up * 2.5f, "STUNNED", new Color(1f, 0.9f, 0.4f), 1.4f);
@@ -605,6 +619,7 @@ namespace Ashfall
             if (by != null) by.Dealt += dealt;
             if (e.Boss || dmg > e.MaxHp * 0.25f) Fx.I.Number(e.Center + Random.insideUnitCircle * 0.6f, UI.Num(dmg), e.Boss ? Color.white : new Color(1f, 0.85f, 0.5f), e.Boss ? 1.1f : 0.8f);
             if (e.Hp > 0) return;
+            ClearFocus(e);
             if (by != null) by.Kills++;
             float mult = _combo != null ? _combo.Kill() : 1f;
             foreach (var c in _cards) c.Energy = Mathf.Min(100, c.Energy + (e.Kind == "brute" ? 8 : 3) * mult);
@@ -723,13 +738,16 @@ namespace Ashfall
             _bossBusy = true;
             Sfx.I.Play("growl", 1f, 0.1f);
             yield return Banner("THE BROOD AWAKENS", Art.Acid, 0.9f);
+            if (_over || _boss == null || _boss.Hp <= 0 || _boss.T == null) { _bossBusy = false; yield break; }
             for (int i = 0; i < 4 + _level.Level / 5; i++)
             {
+                if (_over || _boss == null || _boss.Hp <= 0 || _boss.T == null) { _bossBusy = false; yield break; }
                 var p = _boss.Pos + new Vector2(Random.Range(-3f, 3f), Random.Range(-1.5f, 0.5f));
                 Fx.I.Glow(p, Art.Acid, 1.5f, 0.4f);
                 SpawnAdd("shambler", p);
                 yield return new WaitForSeconds(0.08f);
             }
+            if (_over || _boss == null || _boss.Hp <= 0 || _boss.T == null) { _bossBusy = false; yield break; }
             for (int k = 0; k < 2; k++)
             {
                 var q = RandomSquad(); if (q == null) break;
@@ -760,9 +778,10 @@ namespace Ashfall
             float t = 0;
             while (t < 1.35f && !_over) { t += Time.deltaTime; lane.color = new Color(1f, 0.2f, 0.1f, 0.18f + 0.12f * Mathf.Sin(t * 30)); yield return null; }
             Destroy(lane.gameObject);
+            if (_over || _boss == null || _boss.Hp <= 0 || _boss.T == null) { _bossBusy = false; yield break; }
             var hit = new HashSet<ASquad>();
             t = 0;
-            while (t < 0.45f && !_over)
+            while (t < 0.45f && !_over && _boss != null && _boss.Hp > 0 && _boss.T != null)
             {
                 t += Time.deltaTime;
                 _boss.Pos = Vector2.Lerp(from, to, t / 0.45f);
@@ -772,6 +791,7 @@ namespace Ashfall
                     { hit.Add(s); HurtSquad(s, s.MaxHp * 0.24f, _boss.Center); Fx.I.Explosion(s.Center, 0.9f, new Color(1f, 0.5f, 0.2f)); }
                 yield return null;
             }
+            if (_over || _boss == null || _boss.Hp <= 0) { _bossBusy = false; yield break; }
             CameraRig.I.Shake(0.7f);
             Sfx.I.Play("boom", 1f, 0.1f);
             yield return new WaitForSeconds(1.8f); // stunned: free damage window
@@ -784,7 +804,7 @@ namespace Ashfall
             const float r = 5.6f;
             Sfx.I.Play("growl", 1f, 0.3f);
             yield return Telegraph(_boss.Pos, r, 1.8f, new Color(0.7f, 0.3f, 1f));
-            if (_over) yield break;
+            if (_over || _boss == null || _boss.Hp <= 0 || _boss.T == null) { _bossBusy = false; yield break; }
             Fx.I.Ring(_boss.Center, new Color(0.8f, 0.5f, 1f), 1f, r * 2.2f, 0.6f);
             CameraRig.I.Shake(0.4f);
             Sfx.I.Play("ult", 0.9f, 0.3f);
@@ -800,6 +820,7 @@ namespace Ashfall
             while (spots.Count < 5) spots.Add(new Vector2(Random.Range(-HalfW, HalfW), Random.Range(MinY, MaxY)));
             foreach (var at in spots)
             {
+                if (_over || _boss == null || _boss.Hp <= 0) break;
                 var a = at;
                 StartCoroutine(QuakeHit(a));
                 yield return new WaitForSeconds(0.25f);
@@ -861,7 +882,13 @@ namespace Ashfall
             mark.sprite = Art.Ring; mark.sharedMaterial = Art.AdditiveHot; mark.sortingOrder = -26500; mark.transform.position = at;
             mark.transform.localScale = new Vector3(1.8f, 1.1f, 1); mark.color = Rewards[reward].col;
             float t = 0;
-            while (t < 0.9f) { t += Time.deltaTime; go.transform.position = Vector2.Lerp(at + new Vector2(0, 12), at, (t / 0.9f) * (t / 0.9f)); yield return null; }
+            while (t < 0.9f && !_over) { t += Time.deltaTime; go.transform.position = Vector2.Lerp(at + new Vector2(0, 12), at, (t / 0.9f) * (t / 0.9f)); yield return null; }
+            if (_over)
+            {
+                if (mark) Destroy(mark.gameObject);
+                if (go) Destroy(go);
+                yield break;
+            }
             go.transform.position = at;
             c.Landed = true;
             Destroy(mark.gameObject);
@@ -891,12 +918,12 @@ namespace Ashfall
                 case "armor": _armorAdd = Mathf.Min(0.45f, _armorAdd + 0.12f); break;
                 case "energy": foreach (var k in _cards) k.Energy = Mathf.Min(100, k.Energy + 50); break;
                 case "weapon":
-                    var tq = by ?? _squads.Where(q => !q.Dead).OrderByDescending(q => q.Dps).First();
-                    tq.Dps *= 1.4f; txt = $"{tq.Def.Name.ToUpperInvariant()} WEAPONS UP";
+                    var tq = by ?? _squads.Where(q => !q.Dead).OrderByDescending(q => q.Dps).FirstOrDefault();
+                    if (tq != null) { tq.Dps *= 1.4f; txt = $"{tq.Def.Name.ToUpperInvariant()} WEAPONS UP"; }
                     break;
                 case "reinforce":
-                    var rq = by ?? _squads.Where(q => !q.Dead).OrderBy(q => q.Hp / q.MaxHp).First();
-                    rq.Hp = Mathf.Min(rq.MaxHp, rq.Hp + rq.MaxHp * 0.45f);
+                    var rq = by ?? _squads.Where(q => !q.Dead).OrderBy(q => q.Hp / q.MaxHp).FirstOrDefault();
+                    if (rq != null) rq.Hp = Mathf.Min(rq.MaxHp, rq.Hp + rq.MaxHp * 0.45f);
                     // Revive a wiped squad if any.
                     var dead = _squads.FirstOrDefault(q => q.Dead);
                     if (dead != null) { dead.Hp = dead.MaxHp * 0.3f; dead.Pos = dead.Dest = new Vector2(0, MinY); txt = $"{dead.Def.Name.ToUpperInvariant()} REDEPLOYED"; }
@@ -906,6 +933,7 @@ namespace Ashfall
             for (int i = 0; i < 10; i++) Fx.I.Debris(pos + Vector2.up * 0.5f, new Color(0.45f, 0.32f, 0.2f));
             Fx.I.Number(pos + Vector2.up * 1.8f, txt, info.col, 1.2f);
             Sfx.I.Play("ult", 0.5f, 0.1f);
+            ClearFocus(c);
             Destroy(c.T.gameObject);
         }
 
@@ -935,8 +963,9 @@ namespace Ashfall
                     var targets = _enemies.Where(e => e.Hp > 0).OrderByDescending(e => e.Boss).ThenByDescending(e => e.Hp).Take(24).ToList();
                     for (int i = 0; i < 36; i++)
                     {
+                        if (_over) yield break;
                         var e = targets.Count > 0 ? targets[i % targets.Count] : null;
-                        if (e == null || e.T == null) continue;
+                        if (e == null || e.T == null || e.Hp <= 0) continue;
                         var from = owner.Center + Random.insideUnitCircle;
                         var to = e.Center + Random.insideUnitCircle * 0.5f;
                         Fx.I.Tracer(from, to, new Color(1f, 0.95f, 0.6f), 80f);
@@ -948,26 +977,30 @@ namespace Ashfall
                     break;
                 case UltType.Ram:
                 {
+                    if (_boss == null || _boss.T == null) yield break;
                     var rig = new GameObject("ram").AddComponent<SpriteRenderer>(); rig.transform.SetParent(_world, false);
                     var spr = Art.Get("troop_rig"); rig.sprite = spr; rig.sharedMaterial = Art.Lit; rig.sortingOrder = 29000;
                     rig.transform.localScale = Vector3.one * (3f / spr.bounds.size.x);
                     Vector2 a = owner.Center, b = _boss.Center;
                     var hit = new HashSet<AEnemy>();
                     float t = 0;
-                    while (t < 0.6f)
+                    while (t < 0.6f && !_over)
                     {
                         t += Time.deltaTime;
                         var p = Vector2.Lerp(a, b, t / 0.6f);
                         rig.transform.position = p; rig.flipX = b.x > a.x;
                         Fx.I.Glow(p, new Color(1f, 0.6f, 0.3f), 2f, 0.2f);
                         foreach (var e in _enemies.ToList())
-                            if (e.Hp > 0 && !hit.Contains(e) && Vector2.Distance(e.Center, p) < 1.5f + e.Radius)
+                            if (e.Hp > 0 && e.T != null && !hit.Contains(e) && Vector2.Distance(e.Center, p) < 1.5f + e.Radius)
                             { hit.Add(e); DamageEnemy(e, e.Boss ? e.MaxHp * 0.08f : e.MaxHp * 3, owner); Fx.I.Explosion(e.Center, 0.8f, new Color(1f, 0.5f, 0.2f)); }
                         yield return null;
                     }
-                    Fx.I.Explosion(b, 2f, new Color(1f, 0.5f, 0.2f));
-                    CameraRig.I.Shake(0.6f);
-                    Sfx.I.Play("boom", 1f, 0);
+                    if (!_over)
+                    {
+                        Fx.I.Explosion(b, 2f, new Color(1f, 0.5f, 0.2f));
+                        CameraRig.I.Shake(0.6f);
+                        Sfx.I.Play("boom", 1f, 0);
+                    }
                     Destroy(rig.gameObject);
                     break;
                 }
@@ -980,6 +1013,7 @@ namespace Ashfall
                     }
                     break;
                 case UltType.Incendiary:
+                    if (_boss == null || _boss.T == null) yield break;
                     _fireFieldT = 6f; _fireFieldPos = _boss.Pos + new Vector2(0, -1f);
                     break;
                 case UltType.Bulwark:
