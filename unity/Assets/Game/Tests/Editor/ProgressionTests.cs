@@ -134,4 +134,92 @@ public class ProgressionTests
         Assert.Greater(pHero, pBase);
         Assert.Greater(pHeroLvl, pHero);
     }
+
+    [Test]
+    public void SanitizeRestoresStarterHeroesWhenNullOrEmpty()
+    {
+        var s = new ProgressionState { heroes = null };
+        s.Sanitize();
+        Assert.IsTrue(s.Has("vex"));
+        Assert.IsTrue(s.Has("juno"));
+        Assert.IsTrue(s.Has("brick"));
+
+        s.heroes.Clear();
+        s.Sanitize();
+        Assert.AreEqual(3, s.heroes.Count);
+    }
+
+    [Test]
+    public void SanitizeStripsUnknownHeroIdsAndEnemyUnitIds()
+    {
+        var s = ProgressionState.CreateNew();
+        s.heroes.Add(new HeroSave { id = "deleted_hero", xp = 100 });
+        s.heroes.Add(new HeroSave { id = "b_matriarch", xp = 100 });
+        s.slots[0] = new SlotSave { heroId = "deleted_hero", unitId = "shambler", count = 200 };
+        s.slots[1] = new SlotSave { heroId = "vex", unitId = "boss_matriarch", count = 200 };
+        s.slots[2] = new SlotSave { heroId = "juno", unitId = "marksman", count = 200 };
+
+        s.Sanitize();
+
+        Assert.IsFalse(s.Has("deleted_hero"));
+        Assert.IsFalse(s.Has("b_matriarch"));
+        Assert.IsNull(s.slots[0].heroId);
+        Assert.AreEqual("brawler", s.slots[0].unitId);
+        Assert.AreEqual("brawler", s.slots[1].unitId);
+        Assert.AreEqual("vex", s.slots[1].heroId);
+        Assert.AreEqual("marksman", s.slots[2].unitId);
+    }
+
+    [Test]
+    public void SanitizeDeduplicatesAssignedHeroesAcrossSlots()
+    {
+        var s = ProgressionState.CreateNew();
+        s.slots[0] = new SlotSave { heroId = "vex", unitId = "brawler", count = 100 };
+        s.slots[1] = new SlotSave { heroId = "vex", unitId = "rig", count = 100 };
+        s.slots[2] = new SlotSave { heroId = "vex", unitId = "marksman", count = 100 };
+
+        s.Sanitize();
+
+        Assert.AreEqual("vex", s.slots[0].heroId);
+        Assert.IsNull(s.slots[1].heroId);
+        Assert.IsNull(s.slots[2].heroId);
+    }
+
+    [Test]
+    public void SanitizeClampsNegativeCountsAndOutOfRangeBounds()
+    {
+        var s = ProgressionState.CreateNew();
+        s.cleared = -5;
+        s.tier = 0;
+        s.brawler = -50;
+        s.marksman = -10;
+        s.rig = -1;
+        s.slots[0].count = 9999;
+
+        s.Sanitize();
+
+        Assert.AreEqual(0, s.cleared);
+        Assert.AreEqual(1, s.tier);
+        Assert.AreEqual(0, s.brawler);
+        Assert.AreEqual(0, s.marksman);
+        Assert.AreEqual(0, s.rig);
+        Assert.AreEqual(0, s.slots[0].count);
+
+        s.cleared = 999;
+        s.tier = 99;
+        s.Sanitize();
+        Assert.AreEqual(Campaign.LevelCount, s.cleared);
+        Assert.AreEqual(Db.MaxTier, s.tier);
+    }
+
+    [Test]
+    public void ApplyBattleResultOnLevel5WithEmptyHeroesDoesNotThrow()
+    {
+        var s = ProgressionState.CreateNew();
+        s.cleared = 4;
+        s.heroes.Clear();
+        var r = new BattleResult { Winner = Side.Player, Rounds = 10 };
+        Assert.DoesNotThrow(() => s.ApplyBattleResult(r, Campaign.Get(5)));
+        Assert.IsTrue(s.Has("ilse"));
+    }
 }

@@ -34,13 +34,31 @@ namespace Ashfall
 
             var reset = UI.Btn(root, "New Campaign", () =>
             {
-                PlayerPrefs.DeleteAll(); SaveData.Load(); Sfx.I.Play("ui"); GameBoot.I.ShowMenu();
+                Sfx.I.Play("ui");
+                ShowResetConfirm(root);
             }, UI.Style.Ghost, 30);
             reset.GetComponent<RectTransform>().At(0.5f, 0, 360, 80, 0, 220);
 
             var brand = UI.Txt(root, "from <b>punchDev Studios</b>", 30, new Color(1, 1, 1, 0.6f));
             brand.characterSpacing = 3;
             brand.rectTransform.HStretch(0, 44, 110);
+        }
+
+        static void ShowResetConfirm(RectTransform root)
+        {
+            var dim = UI.Img(root, Art.White, new Color(0, 0, 0, 0.72f), "resetConfirm");
+            dim.type = Image.Type.Simple; dim.rectTransform.Fill();
+            UI.Clickable(dim, () => { Sfx.I.Play("ui"); Destroy(dim.gameObject); }, pressScale: false);
+            var panel = UI.Panel(dim.transform, Art.Panel, true);
+            panel.rectTransform.At(0.5f, 0.5f, 820, 420, 0, 0);
+            panel.raycastTarget = true;
+            panel.gameObject.AddComponent<Button>().transition = Selectable.Transition.None;
+            UI.Title(panel.transform, "RESET CAMPAIGN?", 46, Art.Red).rectTransform.HStretch(1, 60, -40, 30);
+            UI.Txt(panel.transform, "All cleared zones, troops, and hero XP will be lost.", 32, Color.white).rectTransform.HStretch(1, 110, -120, 40);
+            var cancel = UI.Btn(panel.transform, "Cancel", () => { Sfx.I.Play("ui"); Destroy(dim.gameObject); }, UI.Style.Secondary, 40);
+            cancel.GetComponent<RectTransform>().At(0.5f, 0, 320, 110, -180, 46);
+            var confirm = UI.Btn(panel.transform, "Reset", () => { SaveData.Reset(); Sfx.I.Play("ui"); GameBoot.I.ShowMenu(); }, UI.Style.Danger, 40);
+            confirm.GetComponent<RectTransform>().At(0.5f, 0, 320, 110, 180, 46);
         }
     }
 

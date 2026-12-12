@@ -61,6 +61,56 @@ namespace Ashfall.Sim
             };
         }
 
+        /// <summary>Clamp and repair corrupted or outdated save data in place.</summary>
+        public void Sanitize()
+        {
+            cleared = Math.Max(0, Math.Min(Campaign.LevelCount, cleared));
+            tier = Math.Max(1, Math.Min(Db.MaxTier, tier));
+            brawler = Math.Max(0, brawler);
+            marksman = Math.Max(0, marksman);
+            rig = Math.Max(0, rig);
+
+            var playable = new HashSet<string>(Db.PlayableHeroes);
+            var cleanHeroes = new List<HeroSave>();
+            var seenHeroIds = new HashSet<string>();
+            if (heroes != null)
+            {
+                foreach (var h in heroes)
+                {
+                    if (h == null || string.IsNullOrEmpty(h.id) || !playable.Contains(h.id) || !seenHeroIds.Add(h.id))
+                        continue;
+                    h.xp = Math.Max(0, h.xp);
+                    cleanHeroes.Add(h);
+                }
+            }
+            if (cleanHeroes.Count == 0)
+            {
+                foreach (var starter in new[] { "vex", "juno", "brick" })
+                    cleanHeroes.Add(new HeroSave { id = starter, xp = 0 });
+            }
+            heroes = cleanHeroes;
+
+            if (slots == null || slots.Length != 3 || slots.Any(s => s == null))
+                ResetSlots();
+
+            var playerUnits = new HashSet<string>(Db.PlayerUnits);
+            var assignedHeroes = new HashSet<string>();
+            for (int i = 0; i < 3; i++)
+            {
+                var s = slots[i];
+                if (string.IsNullOrEmpty(s.heroId) || !Has(s.heroId) || !assignedHeroes.Add(s.heroId))
+                    s.heroId = null;
+                if (string.IsNullOrEmpty(s.unitId) || !playerUnits.Contains(s.unitId))
+                    s.unitId = "brawler";
+                s.count = Math.Max(0, s.count);
+            }
+            for (int i = 0; i < 3; i++)
+            {
+                var s = slots[i];
+                s.count = Math.Min(s.count, Math.Min(Capacity, Available(s.unitId, i)));
+            }
+        }
+
         public int Capacity => Campaign.SquadCapacity(cleared);
         public bool Has(string heroId) => heroes != null && heroes.Any(h => h != null && h.id == heroId);
         public int HeroLevel(string heroId) => Campaign.HeroLevelForXp(heroes?.FirstOrDefault(h => h != null && h.id == heroId)?.xp ?? 0);

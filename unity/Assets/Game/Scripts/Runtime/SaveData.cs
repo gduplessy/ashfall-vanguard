@@ -16,14 +16,30 @@ namespace Ashfall
         public static void Load()
         {
             var json = PlayerPrefs.GetString(Key, "");
-            Current = string.IsNullOrEmpty(json) ? NewGame() : JsonUtility.FromJson<SaveData>(json);
-            if (Current.slots == null || Current.slots.Length != 3 || Current.slots.Any(s => s == null)) Current.ResetSlots();
-            // JsonUtility writes null strings as "": normalize back, and drop heroes the save doesn't own.
-            foreach (var s in Current.slots)
+            if (string.IsNullOrEmpty(json))
             {
-                if (string.IsNullOrEmpty(s.heroId) || !Current.Has(s.heroId)) s.heroId = null;
-                if (!Db.Units.ContainsKey(s.unitId ?? "")) s.unitId = "brawler";
+                Current = NewGame();
             }
+            else
+            {
+                try
+                {
+                    Current = JsonUtility.FromJson<SaveData>(json) ?? NewGame();
+                }
+                catch (Exception e)
+                {
+                    Debug.LogWarning($"[SaveData] Corrupt save, resetting: {e.Message}");
+                    Current = NewGame();
+                }
+            }
+            Current.Sanitize();
+        }
+
+        public static void Reset()
+        {
+            PlayerPrefs.DeleteKey(Key);
+            PlayerPrefs.Save();
+            Load();
         }
 
         public void Save() { PlayerPrefs.SetString(Key, JsonUtility.ToJson(this)); PlayerPrefs.Save(); }
