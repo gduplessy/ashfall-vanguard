@@ -23,5 +23,6 @@ for (int L=1; L<=Campaign.LevelCount; L++){
       if(L==5){heroes.Add("ilse");xp["ilse"]=xp["vex"];} if(L==10){heroes.Add("sable");xp["sable"]=xp["vex"];} if(L==15){heroes.Add("ox");xp["ox"]=xp["vex"];}
     } else foreach(var u in Db.PlayerUnits) count[u]+=lvl.RewardTroops/3;
   }
-  if(!won){Console.WriteLine("STUCK"); break;}
+  if(!won){Console.WriteLine("STUCK"); return 1;}
 }
+return 0;

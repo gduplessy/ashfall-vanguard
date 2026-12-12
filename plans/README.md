@@ -17,7 +17,7 @@ Execute in the order below unless dependencies say otherwise. Each executor: rea
 | [004](004-lane-combat-bugs.md) | Fix `LaneScreen` combat bugs (Ram one-shot, **unlock unreachable Rocket Launcher & Flamethrower**, NaN badge, boss drift, bullet pool) | P1 | S | bug | 001 | DONE |
 | [009](009-hud-and-transition-bugfixes.md) | Fix combat HUD & transition bugs (Airstrike intro wipe, Report labels/boss HP%, Banner overlap, PressScale jitter, Clear race) | P1 | S | bug | 003, 004 | DONE |
 | [013](013-lane-2d-vertical-movement.md) | **Enable 2D squad movement (up/down + left/right) in `LaneScreen`** | P1 | M | direction | 004, 009 | DONE |
-| [002](002-fast-tests-and-savedata-coverage.md) | Add fast CLI `dotnet test` runner and test live `SaveData` & `Campaign` logic | P1 | M | tests | 001 | TODO |
+| [002](002-fast-tests-and-savedata-coverage.md) | Add fast CLI `dotnet test` runner and test live `SaveData` & `Campaign` logic | P1 | M | tests | 001 | DONE |
 | [006](006-harden-savedata-and-reset-confirm.md) | Harden `SaveData.Load()` against corruption and guard `"New Campaign"` reset | P1 | S | bug | 002 | TODO |
 
 ## Phase B — More Guns, More Monsters, More Maps, More Juice (Core Content Expansion)

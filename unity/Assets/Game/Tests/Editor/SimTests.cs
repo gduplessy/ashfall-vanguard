@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using Ashfall.Sim;
 using NUnit.Framework;
@@ -75,11 +76,14 @@ public class SimTests
     {
         var sim = new BattleSim(new[] { S("brawler", 1000, Row.Front, "ilse") }, new[] { S("shambler", 2000, Row.Front) }, 9);
         while (!sim.Squads[0].UltReady && !sim.Finished) sim.Step();
-        float before = sim.Squads[0].Alive;
+        float woundedBefore = sim.Squads[0].Wounded;
+        Assert.Greater(woundedBefore, 0f);
         sim.QueueUltimate(0);
         var ev = sim.Step();
         var ult = ev.First(e => e.Type == EventType.Ultimate);
         Assert.Greater(ult.Amount, 0f);
+        Assert.Less(sim.Squads[0].Wounded, woundedBefore + 1f);
+        Assert.GreaterOrEqual(ult.Amount, woundedBefore * 0.25f);
     }
 
     [Test]
@@ -93,9 +97,50 @@ public class SimTests
     [Test]
     public void TimeoutGoesToDefender()
     {
-        var sim = new BattleSim(new[] { S("rig", 1, Row.Front) }, new[] { S("brute", 1, Row.Front) }, 2);
+        var sim = new BattleSim(new[] { S("rig", 1000, Row.Front) }, new[] { S("brute", 1000, Row.Front) }, 2);
         sim.RunToEnd();
-        Assert.LessOrEqual(sim.Round, BattleSim.MaxRounds);
-        if (sim.Squads[0].IsAlive && sim.Squads[1].IsAlive) Assert.AreEqual(Side.Enemy, sim.Winner);
+        Assert.AreEqual(BattleSim.MaxRounds, sim.Round);
+        Assert.IsTrue(sim.Squads[0].IsAlive && sim.Squads[1].IsAlive);
+        Assert.AreEqual(Side.Enemy, sim.Winner);
+    }
+
+    [Test]
+    public void CampaignGetBoundsAndValidLevels()
+    {
+        for (int l = 1; l <= Campaign.LevelCount; l++)
+        {
+            var lvl = Campaign.Get(l);
+            Assert.AreEqual(l, lvl.Level);
+            Assert.IsNotEmpty(lvl.Name);
+            Assert.Greater(lvl.Enemy.Count, 0);
+        }
+        Assert.Throws<ArgumentOutOfRangeException>(() => Campaign.Get(0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Campaign.Get(Campaign.LevelCount + 1));
+    }
+
+    [Test]
+    public void HeroLevelAndCapacityProgression()
+    {
+        Assert.AreEqual(1, Campaign.HeroLevelForXp(0));
+        Assert.AreEqual(5, Campaign.HeroLevelForXp(Campaign.XpForLevel(5)));
+        Assert.AreEqual(30, Campaign.HeroLevelForXp(int.MaxValue / 2));
+        Assert.AreEqual(600, Campaign.SquadCapacity(0));
+        int prev = Campaign.SquadCapacity(0);
+        for (int c = 1; c <= Campaign.LevelCount; c++)
+        {
+            int cur = Campaign.SquadCapacity(c);
+            Assert.Greater(cur, prev);
+            prev = cur;
+        }
+    }
+
+    [Test]
+    public void TierMultClampsBounds()
+    {
+        Assert.AreEqual(1f, Db.TierMult(0), 0.0001f);
+        Assert.AreEqual(1f, Db.TierMult(-3), 0.0001f);
+        Assert.AreEqual(1f, Db.TierMult(1), 0.0001f);
+        Assert.AreEqual(Db.TierMult(Db.MaxTier), Db.TierMult(Db.MaxTier + 10), 0.0001f);
+        Assert.Greater(Db.TierMult(Db.MaxTier), Db.TierMult(1));
     }
 }
