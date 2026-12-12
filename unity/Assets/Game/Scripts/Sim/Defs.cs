@@ -76,6 +76,11 @@ namespace Ashfall.Sim
             ["shambler"] = new UnitDef { Id = "shambler", Name = "Shambler", Class = UnitClass.Melee, Base = new UnitStats(9, 8, 28, 0), IsZombie = true },
             ["spitter"] = new UnitDef { Id = "spitter", Name = "Spitter", Class = UnitClass.Ranged, Base = new UnitStats(13, 5, 18, 0), IsZombie = true },
             ["brute"] = new UnitDef { Id = "brute", Name = "Brute", Class = UnitClass.Heavy, Base = new UnitStats(12, 14, 50, 0), IsZombie = true },
+            ["runner"] = new UnitDef { Id = "runner", Name = "Sprinter", Class = UnitClass.Melee, Base = new UnitStats(12, 4, 18, 0), IsZombie = true },
+            ["bloater"] = new UnitDef { Id = "bloater", Name = "Bloater", Class = UnitClass.Heavy, Base = new UnitStats(14, 7, 52, 0), IsZombie = true },
+            ["shielder"] = new UnitDef { Id = "shielder", Name = "Riot Walker", Class = UnitClass.Heavy, Base = new UnitStats(10, 18, 85, 0), IsZombie = true },
+            ["howler"] = new UnitDef { Id = "howler", Name = "Howler", Class = UnitClass.Ranged, Base = new UnitStats(11, 6, 46, 0), IsZombie = true },
+            ["stalker"] = new UnitDef { Id = "stalker", Name = "Stalker", Class = UnitClass.Melee, Base = new UnitStats(16, 6, 42, 0), IsZombie = true },
 
             ["boss_matriarch"] = new UnitDef { Id = "boss_matriarch", Name = "Bloat Matriarch", Class = UnitClass.Melee, Base = new UnitStats(70, 30, 320, 0), IsZombie = true, IsBoss = true },
             ["boss_ironhide"] = new UnitDef { Id = "boss_ironhide", Name = "Ironhide", Class = UnitClass.Heavy, Base = new UnitStats(85, 48, 520, 0), IsZombie = true, IsBoss = true },

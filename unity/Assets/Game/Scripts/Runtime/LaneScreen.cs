@@ -73,8 +73,9 @@ namespace Ashfall
         class Zombie
         {
             public string Kind; public Transform T; public SpriteRenderer Sr, Shadow; public float Hp, MaxHp, Walk, Weight, Radius, Height, Phase, Flash, SpitT;
-            public bool Boss; public float BossState;
+            public bool Boss, Elite, LeapStarted; public float BossState; public Color BaseTint = Color.white;
         }
+        class Barrel { public Transform T; public SpriteRenderer Sr; public float Hp, MaxHp, Flash; public bool Detonated; public Color BaseTint = Color.white; }
         class Crate { public Transform T; public SpriteRenderer Sr; public TextMeshPro Label; public float Hp, MaxHp; public Reward Reward; public int WeaponIndex = -1; public float Flash; }
         class GateHalf { public SpriteRenderer Panel; public TextMeshPro Text; public char Op; public int Value; public float Acc; public float X0, X1; }
         class Gate { public Transform T; public GateHalf L, R; public bool Used; }
@@ -83,6 +84,7 @@ namespace Ashfall
 
         readonly List<Zombie> _zombies = new List<Zombie>();
         readonly List<Crate> _crates = new List<Crate>();
+        readonly List<Barrel> _barrels = new List<Barrel>();
         readonly List<Gate> _gates = new List<Gate>();
         readonly List<Bullet> _bullets = new List<Bullet>();
         readonly List<Spit> _spits = new List<Spit>();
@@ -105,7 +107,9 @@ namespace Ashfall
         float _fireRate = 1, _damage = 1, _range = 1, _armor = 0, _baseDmg = 1;
         float _fireAcc, _flameAcc, _minigunSpin, _beamFxAcc;
         float _warcryT, _shieldT, _firewallT, _frenzyT;
-        int _kills, _killsShambler, _killsSpitter, _killsBrute;
+        int _kills;
+        readonly Dictionary<string, int> _killsByKind = new Dictionary<string, int>();
+        bool _eliteSpawned;
         bool _bossSpawned, _bossDead, _over, _skip;
         Zombie _boss;
         System.Random _rng;
@@ -251,7 +255,7 @@ namespace Ashfall
                     case "wave":
                         int n = Mathf.RoundToInt((10 + L * 2f + RI(0, 6)) * (1f + 0.12f * waveIdx));
                         int wi = waveIdx++;
-                        _script.Add((at, () => SpawnWave(n, L + wi / 2)));
+                        _script.Add((at, () => SpawnWave(n, L + wi / 2, wi)));
                         d += 13; break;
                     case "crates":
                         _script.Add((at, () => SpawnCrateRow(L, false)));
@@ -270,39 +274,94 @@ namespace Ashfall
 
         float HpMult => Mathf.Pow(1.13f, _level.Level - 1);
 
-        void SpawnWave(int n, int L)
+        void SpawnWave(int n, int L, int waveIdx = 0)
         {
+            int zoneLvl = _level.Level;
             for (int i = 0; i < n; i++)
             {
                 string kind = "shambler";
                 float r = (float)_rng.NextDouble();
-                if (L >= 2 && r < 0.16f + L * 0.012f) kind = "spitter";
-                else if (L >= 2 && r > 0.92f - L * 0.01f) kind = "brute";
+                if (zoneLvl >= 6 && r < 0.08f) kind = "stalker";
+                else if (zoneLvl >= 4 && r < 0.15f) kind = "howler";
+                else if (zoneLvl >= 3 && r < 0.25f) kind = "shielder";
+                else if (zoneLvl >= 2 && r < 0.36f) kind = "bloater";
+                else if (L >= 2 && r < 0.48f + L * 0.008f) kind = "spitter";
+                else if (r > 0.84f) kind = "runner";
+                else if (L >= 2 && r > 0.78f - L * 0.006f) kind = "brute";
                 SpawnZombie(kind, new Vector2(R(-RoadHalf + 0.4f, RoadHalf - 0.4f), 13f + R(0, 5f) + i * 0.15f));
+            }
+            // Mid-run Mutated Elite bounty
+            if (!_eliteSpawned && waveIdx == 3)
+            {
+                _eliteSpawned = true;
+                string eliteKind = zoneLvl >= 4 ? "shielder" : zoneLvl >= 2 ? "bloater" : "brute";
+                SpawnZombie(eliteKind, new Vector2(R(-1.8f, 1.8f), 14.5f), elite: true);
+            }
+            // ~55% of waves include 1-2 explosive red fuel barrels
+            if (_rng.NextDouble() < 0.55)
+            {
+                int barrels = _rng.NextDouble() < 0.4 ? 2 : 1;
+                for (int b = 0; b < barrels; b++)
+                    SpawnBarrel(new Vector2(R(-RoadHalf + 0.9f, RoadHalf - 0.9f), 13.2f + b * 2.2f + R(0f, 1.5f)));
             }
         }
 
-        Zombie SpawnZombie(string kind, Vector2 pos)
+        void SpawnBarrel(Vector2 pos)
+        {
+            var go = new GameObject("barrel"); go.transform.SetParent(_world, false);
+            var b = new Barrel { T = go.transform };
+            b.MaxHp = b.Hp = 30f * HpMult;
+            b.Sr = go.AddComponent<SpriteRenderer>(); b.Sr.sharedMaterial = Art.Lit;
+            b.Sr.sprite = Art.BarrelSprite(out b.BaseTint);
+            b.Sr.color = b.BaseTint;
+            float sc = 1.25f / Mathf.Max(0.01f, b.Sr.sprite.bounds.size.x);
+            go.transform.localScale = Vector3.one * sc;
+            var glow = new GameObject("glow").AddComponent<SpriteRenderer>();
+            glow.transform.SetParent(go.transform, false);
+            glow.sprite = Art.Glow; glow.sharedMaterial = Art.Additive; glow.sortingOrder = -27500;
+            glow.color = new Color(1f, 0.35f, 0.1f, 0.55f);
+            glow.transform.localScale = Vector3.one * (2.0f / Mathf.Max(0.1f, sc));
+            go.transform.position = pos;
+            _barrels.Add(b);
+        }
+
+        Zombie SpawnZombie(string kind, Vector2 pos, bool elite = false)
         {
             var go = new GameObject(kind); go.transform.SetParent(_world, false);
-            var z = new Zombie { Kind = kind, T = go.transform, Phase = R(0, 10) };
+            var z = new Zombie { Kind = kind, T = go.transform, Phase = R(0, 10), Elite = elite };
             z.Sr = go.AddComponent<SpriteRenderer>(); z.Sr.sharedMaterial = Art.Lit;
-            z.Sr.sprite = Art.Get("zombie_" + kind);
+            z.Sr.sprite = Art.ZombieSprite(kind, out z.BaseTint);
+            if (elite) z.BaseTint = Color.Lerp(z.BaseTint, new Color(1f, 0.65f, 0.25f), 0.55f);
+            z.Sr.color = z.BaseTint;
             z.Sr.flipX = _rng.Next(2) == 0;
-            float hgt = kind == "brute" ? 2.2f : 1.45f;
-            float hp = kind == "shambler" ? 26 : kind == "spitter" ? 20 : 160;
+            float hgt, hp, walk, weight, radius;
+            switch (kind)
+            {
+                case "runner": hgt = 1.32f; hp = 18; walk = R(2.4f, 3.2f); weight = 1; radius = 0.34f; break;
+                case "bloater": hgt = 1.85f; hp = 48; walk = R(0.6f, 1.0f); weight = 3; radius = 0.58f; break;
+                case "shielder": hgt = 1.85f; hp = 95; walk = R(0.7f, 1.1f); weight = 4; radius = 0.55f; break;
+                case "howler": hgt = 1.55f; hp = 45; walk = 0.6f; weight = 2; radius = 0.42f; break;
+                case "stalker": hgt = 1.48f; hp = 40; walk = R(1.4f, 1.9f); weight = 3; radius = 0.40f; break;
+                case "spitter": hgt = 1.45f; hp = 20; walk = 0f; weight = 1; radius = 0.38f; break;
+                case "brute": hgt = 2.2f; hp = 160; walk = 0.7f; weight = 8; radius = 0.75f; break;
+                default: hgt = 1.45f; hp = 26; walk = R(1.0f, 1.8f); weight = 1; radius = 0.38f; break;
+            }
+            if (elite) { hgt *= 1.35f; hp *= 3f; radius *= 1.3f; weight *= 2f; }
             z.MaxHp = z.Hp = hp * HpMult;
-            z.Walk = kind == "shambler" ? R(1.0f, 1.8f) : kind == "spitter" ? 0f : 0.7f;
-            z.Weight = kind == "brute" ? 8 : 1;
-            z.Radius = kind == "brute" ? 0.75f : 0.38f;
-            z.SpitT = R(1.0f, 2.5f);
+            z.Walk = walk; z.Weight = weight; z.Radius = radius; z.Height = hgt;
+            z.SpitT = kind == "howler" ? 3.5f : R(1.0f, 2.5f);
             float sc = hgt / z.Sr.sprite.bounds.size.y;
             go.transform.localScale = Vector3.one * sc;
-            z.Height = hgt;
             var sh = new GameObject("sh").AddComponent<SpriteRenderer>(); sh.transform.SetParent(go.transform, false);
             sh.sprite = Art.Shadow; sh.sharedMaterial = Art.Unlit; sh.color = new Color(0, 0, 0, 0.5f);
             float sw = z.Sr.sprite.bounds.size.x * 0.7f; sh.transform.localScale = new Vector3(sw, sw * 0.3f, 1);
             z.Shadow = sh;
+            if (elite)
+            {
+                var aura = new GameObject("aura").AddComponent<SpriteRenderer>(); aura.transform.SetParent(go.transform, false);
+                aura.sprite = Art.Ring; aura.sharedMaterial = Art.AdditiveHot; aura.sortingOrder = -27400;
+                aura.color = Art.Orange; aura.transform.localScale = new Vector3(sw * 1.6f, sw * 0.85f, 1);
+            }
             go.transform.position = pos;
             _zombies.Add(z);
             return z;
@@ -495,6 +554,7 @@ namespace Ashfall
             UpdateBullets(dt);
             UpdateZombies(dt, scroll);
             UpdateCrates(dt, scroll);
+            UpdateBarrels(dt, scroll);
             UpdateGates(dt, scroll);
             UpdateSpits(dt);
             if (_firewallT > 0) Firewall(dt);
@@ -638,8 +698,9 @@ namespace Ashfall
                     Fx.I.FlameJet(from, to);
                 }
                 float per = dps * dt;
-                foreach (var z in _zombies) if (z.Hp > 0 && z.T.position.y < top && z.T.position.y > _squadY - 0.6f && Mathf.Abs(z.T.position.x - _squadX) < halfW + z.Radius) Damage(z, per, true);
+                foreach (var z in _zombies) if (z.Hp > 0 && z.T.position.y < top && z.T.position.y > _squadY - 0.6f && Mathf.Abs(z.T.position.x - _squadX) < halfW + z.Radius) Damage(z, per, true, true);
                 foreach (var c in _crates) if (c.Hp > 0 && c.T.position.y < top && c.T.position.y > _squadY - 0.6f && Mathf.Abs(c.T.position.x - _squadX) < halfW + 0.8f) DamageCrate(c, per);
+                foreach (var b in _barrels) if (!b.Detonated && b.T != null && b.T.position.y < top && b.T.position.y > _squadY - 0.6f && Mathf.Abs(b.T.position.x - _squadX) < halfW + 0.7f) DamageBarrel(b, per);
                 foreach (var g in _gates) if (!g.Used && g.T.position.y < top && g.T.position.y > _squadY - 0.6f) DamageGate(_squadX < 0 ? g.L : g.R, per);
                 Sfx.I.Play("spit", 0.15f, 0.3f, 0.12f);
                 return;
@@ -657,8 +718,9 @@ namespace Ashfall
                     Fx.I.Beam(SquadPos + Vector2.up * 0.8f, range, halfW * 1.4f, w.Col);
                 }
                 float per = dps * dt;
-                foreach (var z in _zombies) if (z.Hp > 0 && z.T.position.y < top && z.T.position.y > _squadY - 0.5f && Mathf.Abs(z.T.position.x - _squadX) < halfW + z.Radius) Damage(z, per, true);
+                foreach (var z in _zombies) if (z.Hp > 0 && z.T.position.y < top && z.T.position.y > _squadY - 0.5f && Mathf.Abs(z.T.position.x - _squadX) < halfW + z.Radius) Damage(z, per, true, true);
                 foreach (var c in _crates) if (c.Hp > 0 && c.T.position.y < top && c.T.position.y > _squadY - 0.5f && Mathf.Abs(c.T.position.x - _squadX) < halfW + 0.7f) DamageCrate(c, per);
+                foreach (var b in _barrels) if (!b.Detonated && b.T != null && b.T.position.y < top && b.T.position.y > _squadY - 0.5f && Mathf.Abs(b.T.position.x - _squadX) < halfW + 0.7f) DamageBarrel(b, per);
                 foreach (var g in _gates) if (!g.Used && g.T.position.y < top && g.T.position.y > _squadY - 0.5f) DamageGate(_squadX < 0 ? g.L : g.R, per);
                 Sfx.I.Play("laser", 0.18f, 0.08f, 0.14f);
                 return;
@@ -760,7 +822,7 @@ namespace Ashfall
             {
                 Vector2 p0 = (Vector2)primary.T.position + Vector2.up * primary.Height * 0.45f;
                 Fx.I.LightningArc(from, p0, col);
-                Damage(primary, dmg, false);
+                Damage(primary, dmg, false, true);
                 var hit = new HashSet<Zombie> { primary };
                 Vector2 cur = p0;
                 float chainDmg = dmg * 0.72f;
@@ -777,7 +839,7 @@ namespace Ashfall
                     hit.Add(next);
                     Vector2 pn = (Vector2)next.T.position + Vector2.up * next.Height * 0.45f;
                     Fx.I.LightningArc(cur, pn, col);
-                    Damage(next, chainDmg, false);
+                    Damage(next, chainDmg, false, true);
                     cur = pn;
                     chainDmg *= 0.8f;
                 }
@@ -785,6 +847,7 @@ namespace Ashfall
             else
             {
                 Fx.I.LightningArc(from, focus, col);
+                foreach (var b in _barrels) if (!b.Detonated && b.T != null && Vector2.Distance(b.T.position, focus) < 1.8f) { DamageBarrel(b, dmg); break; }
                 foreach (var c in _crates) if (c.Hp > 0 && Vector2.Distance(c.T.position, focus) < 1.8f) { DamageCrate(c, dmg); break; }
                 foreach (var g in _gates) if (!g.Used && Mathf.Abs(g.T.position.y - focus.y) < 1.1f) { DamageGate(focus.x < 0 ? g.L : g.R, dmg); break; }
             }
@@ -806,6 +869,15 @@ namespace Ashfall
                 if (p.y > top || p.y < _squadY - 1.0f) continue;
                 float dx = Mathf.Abs(p.x - _squadX), dy = Mathf.Max(0f, p.y - _squadY);
                 float score = dy + dx * 2.2f - (dy < 5 ? 4 : 0) - (z.Boss ? 2 : 0) - (z.Kind == "brute" ? 1 : 0);
+                if (score < best) { best = score; pick = p; }
+            }
+            foreach (var b in _barrels)
+            {
+                if (b.Detonated || b.T == null) continue;
+                Vector2 p = (Vector2)b.T.position + new Vector2(0, 0.5f);
+                if (p.y > top || p.y < _squadY) continue;
+                float dx = Mathf.Abs(p.x - _squadX), dy = p.y - _squadY;
+                float score = dy + dx * 2.0f - (dx < 1.6f ? 3.5f : 0f);
                 if (score < best) { best = score; pick = p; }
             }
             foreach (var c in _crates)
@@ -854,12 +926,24 @@ namespace Ashfall
                     {
                         b.Hit.Add(z);
                         if (b.Splash > 0) { Splash(p, b.Dmg, b.Splash); consumed = true; break; }
-                        Damage(z, b.Dmg, false);
+                        Damage(z, b.Dmg, false, b.Pierce > 0);
                         if (b.Knockback > 0 && !z.Boss && z.Hp > 0 && z.T != null) z.T.position += Vector3.up * b.Knockback;
                         Fx.I.Sparks(p, 1, new Color(1, 0.8f, 0.4f));
                         if (b.Pierce-- <= 0) { consumed = true; break; }
                     }
                 }
+                if (!consumed)
+                    foreach (var br in _barrels)
+                    {
+                        if (br.Detonated || br.T == null) continue;
+                        Vector2 bc = br.T.position;
+                        if (Mathf.Abs(p.x - bc.x) < 0.72f && p.y > bc.y - 0.2f && p.y < bc.y + 1.1f)
+                        {
+                            if (b.Splash > 0) Splash(p, b.Dmg, b.Splash); else DamageBarrel(br, b.Dmg);
+                            Fx.I.Sparks(p, 3, new Color(1, 0.6f, 0.2f));
+                            consumed = true; break;
+                        }
+                    }
                 if (!consumed)
                     foreach (var c in _crates)
                     {
@@ -890,30 +974,106 @@ namespace Ashfall
         {
             Fx.I.Explosion(p, 0.7f, new Color(1f, 0.55f, 0.2f));
             Sfx.I.Play("boom", 0.35f, 0.2f, 0.08f);
-            foreach (var z in _zombies) if (z.Hp > 0 && Vector2.Distance(z.T.position, p) < radius + z.Radius) Damage(z, dmg, false);
-            foreach (var c in _crates) if (c.Hp > 0 && Vector2.Distance(c.T.position, p) < radius + 0.8f) DamageCrate(c, dmg);
+            foreach (var z in _zombies) if (z.Hp > 0 && z.T != null && Vector2.Distance(z.T.position, p) < radius + z.Radius) Damage(z, dmg, false, true);
+            foreach (var b in _barrels) if (!b.Detonated && b.T != null && Vector2.Distance(b.T.position, p) < radius + 0.7f) DamageBarrel(b, dmg);
+            foreach (var c in _crates) if (c.Hp > 0 && c.T != null && Vector2.Distance(c.T.position, p) < radius + 0.8f) DamageCrate(c, dmg);
+        }
+
+        void DamageBarrel(Barrel b, float dmg)
+        {
+            if (b.Detonated || b.T == null) return;
+            b.Hp -= dmg; b.Flash = 1f;
+            if (b.Hp <= 0) DetonateBarrel(b);
+        }
+
+        void DetonateBarrel(Barrel b)
+        {
+            if (b.Detonated || b.T == null) return;
+            b.Detonated = true;
+            Vector2 pos = b.T.position;
+            Destroy(b.T.gameObject);
+            Fx.I.Explosion(pos, 2.2f, Art.Orange);
+            Fx.I.Ring(pos, Art.Orange, 0.5f, 7.2f, 0.4f);
+            CameraRig.I.Shake(0.45f);
+            Sfx.I.Play("boom", 0.9f, 0.12f);
+            float blastDmg = 350f * HpMult;
+            foreach (var z in _zombies)
+                if (z.Hp > 0 && z.T != null && Vector2.Distance(z.T.position, pos) < 3.6f + z.Radius)
+                    Damage(z, z.Boss ? Mathf.Min(blastDmg, z.MaxHp * 0.10f) : blastDmg, true, true);
+            foreach (var other in _barrels)
+                if (!other.Detonated && other.T != null && Vector2.Distance(other.T.position, pos) < 3.6f)
+                    StartCoroutine(ChainBarrel(other, 0.12f));
+        }
+
+        IEnumerator ChainBarrel(Barrel other, float delay)
+        {
+            yield return new WaitForSeconds(delay);
+            if (!_over && other != null && !other.Detonated && other.T != null) DetonateBarrel(other);
+        }
+
+        void UpdateBarrels(float dt, float scroll)
+        {
+            for (int i = _barrels.Count - 1; i >= 0; i--)
+            {
+                var b = _barrels[i];
+                if (b.Detonated || b.T == null) { _barrels.RemoveAt(i); continue; }
+                b.T.position += Vector3.down * scroll * dt;
+                b.Flash = Mathf.Max(0, b.Flash - dt * 8);
+                float pulse = 0.88f + 0.12f * Mathf.Sin(Time.time * 8f + i);
+                b.Sr.color = Color.Lerp(b.BaseTint * pulse, Color.white, b.Flash);
+                b.Sr.sortingOrder = Mathf.RoundToInt(-b.T.position.y * 100);
+                if (b.T.position.y < DespawnY) { Destroy(b.T.gameObject); _barrels.RemoveAt(i); }
+            }
         }
 
         // ---------- Damage ----------
-        void Damage(Zombie z, float dmg, bool burn)
+        void Damage(Zombie z, float dmg, bool burn, bool ignoreArmor = false)
         {
+            if (z.Hp <= 0 || z.T == null) return;
+            if (z.Kind == "shielder" && !ignoreArmor && !burn)
+            {
+                dmg *= 0.4f;
+                Fx.I.Sparks((Vector2)z.T.position + Vector2.up * 0.7f, 2, new Color(0.6f, 0.85f, 1f));
+            }
             z.Hp -= dmg;
             z.Flash = 1f;
             if (burn && Random.value < 0.15f) Fx.I.Fire((Vector2)z.T.position + Vector2.up * 0.3f, 0.3f);
             if (z.Hp > 0) return;
+            z.Hp = 0;
             _kills++;
-            if (z.Kind == "spitter") _killsSpitter++; else if (z.Kind == "brute" && !z.Boss) _killsBrute++; else if (!z.Boss) _killsShambler++;
+            if (!z.Boss) _killsByKind[z.Kind] = (_killsByKind.TryGetValue(z.Kind, out int kc) ? kc : 0) + 1;
             float mult = _combo != null ? _combo.Kill() : 1f;
-            foreach (var c in _cards) c.Energy = Mathf.Min(100, c.Energy + (z.Boss ? 0 : z.Kind == "brute" ? 6 : 1.6f) * mult);
-            if (!_striking && _strike != null) _strike.AddKill((z.Boss ? 0 : z.Kind == "brute" ? 5f : 1.2f) * mult);
+            foreach (var c in _cards) c.Energy = Mathf.Min(100, c.Energy + (z.Boss ? 0 : z.Kind == "brute" || z.Elite ? 6 : 1.6f) * mult);
+            if (!_striking && _strike != null) _strike.AddKill((z.Boss ? 0 : z.Kind == "brute" || z.Elite ? 5f : 1.2f) * mult);
+            Vector2 pos = z.T.position;
             var col = new Color(0.35f, 0.45f, 0.15f);
-            Fx.I.Blood((Vector2)z.T.position + Vector2.up * z.Height * 0.4f, z.Kind == "brute" ? 18 : 8, col);
-            Fx.I.Decal(z.T.position, new Color(0.2f, 0.28f, 0.08f, 0.6f), z.Kind == "brute" ? 1.4f : 0.7f);
-            if (z.Kind == "brute") { Fx.I.Ring(z.T.position, new Color(1, 0.8f, 0.6f), 0.4f, 2.5f, 0.3f); CameraRig.I.Shake(0.1f); }
+            Fx.I.Blood(pos + Vector2.up * z.Height * 0.4f, z.Kind == "brute" || z.Elite ? 18 : 8, col);
+            Fx.I.Decal(pos, new Color(0.2f, 0.28f, 0.08f, 0.6f), z.Kind == "brute" || z.Elite ? 1.4f : 0.7f);
+            if (z.Kind == "brute") { Fx.I.Ring(pos, new Color(1, 0.8f, 0.6f), 0.4f, 2.5f, 0.3f); CameraRig.I.Shake(0.1f); }
+            if (z.Kind == "bloater")
+            {
+                Fx.I.Explosion(pos + Vector2.up * 0.5f, 1.35f, Art.Acid);
+                Sfx.I.Play("boom", 0.55f, 0.2f, 0.06f);
+                CameraRig.I.Shake(0.18f);
+                float blast = z.MaxHp * 1.4f;
+                foreach (var other in _zombies)
+                    if (other != z && other.Hp > 0 && other.T != null && Vector2.Distance(other.T.position, pos) < 2.4f + other.Radius)
+                        Damage(other, blast, false, true);
+                if (Vector2.Distance(SquadPos, pos) < 2.0f + CrowdRadius * 0.4f) LoseSoldiers(4, pos);
+            }
+            if (z.Elite)
+            {
+                bool dmgReward = Random.value < 0.5f;
+                if (dmgReward) _damage *= 1.15f;
+                else foreach (var c in _cards) c.Energy = Mathf.Min(100, c.Energy + 40);
+                Fx.I.Ring(pos, Art.Orange, 0.5f, 4.5f, 0.45f);
+                Fx.I.Number(pos + Vector2.up * 2.2f, dmgReward ? "ELITE DOWN! +15% DMG" : "ELITE DOWN! +40 ENERGY", Art.Orange, 1.45f);
+                Sfx.I.Play("combo", 0.8f, 0);
+            }
             if (z.Boss)
             {
                 _bossDead = true;
-                Fx.I.Explosion((Vector2)z.T.position + Vector2.up * 2, 2.5f, new Color(1f, 0.5f, 0.2f));
+                Fx.I.Explosion(pos + Vector2.up * 2, 2.5f, new Color(1f, 0.5f, 0.2f));
                 CameraRig.I.Shake(0.8f);
                 Sfx.I.Play("boom", 1f, 0);
             }
@@ -1004,11 +1164,36 @@ namespace Ashfall
                 if (z.Hp <= 0 || z.T == null) { _zombies.RemoveAt(i); continue; }
                 var p = (Vector2)z.T.position;
                 if (z.Boss) { UpdateBoss(z, dt); continue; }
-                p.y -= (scroll + z.Walk) * dt;
-                if (z.Kind != "spitter") p.x = Mathf.MoveTowards(p.x, _squadX, (z.Kind == "brute" ? 0.3f : 0.55f) * dt * (p.y < 6 ? 1 : 0.3f));
+                if (z.Kind == "howler" && p.y <= 7.2f && p.y > _squadY + 2f)
+                {
+                    p.y -= scroll * 0.25f * dt;
+                    z.SpitT -= dt;
+                    if (z.SpitT <= 0)
+                    {
+                        z.SpitT = 4.5f;
+                        Fx.I.Ring(p + Vector2.up * 0.6f, new Color(0.85f, 0.4f, 1f), 0.4f, 3.2f, 0.45f);
+                        Sfx.I.Play("growl", 0.4f, 0.35f, 0.1f);
+                        SpawnZombie("shambler", p + new Vector2(-0.8f, -0.4f));
+                        SpawnZombie("shambler", p + new Vector2(0.8f, -0.4f));
+                    }
+                }
+                else if (z.Kind == "stalker" && !z.LeapStarted && p.y < 8.5f && p.y > _squadY + 1.6f)
+                {
+                    z.LeapStarted = true;
+                    StartCoroutine(StalkerLeap(z));
+                    continue;
+                }
+                else if (!z.LeapStarted)
+                {
+                    p.y -= (scroll + z.Walk) * dt;
+                    if (z.Kind == "runner")
+                        p.x = Mathf.Clamp(p.x + Mathf.Sin(Time.time * 7f + z.Phase) * 1.4f * dt, -RoadHalf + 0.4f, RoadHalf - 0.4f);
+                    else if (z.Kind != "spitter")
+                        p.x = Mathf.MoveTowards(p.x, _squadX, (z.Kind == "brute" || z.Kind == "shielder" ? 0.3f : 0.55f) * dt * (p.y < 6 ? 1 : 0.3f));
+                }
                 z.T.position = p;
                 z.Flash = Mathf.Max(0, z.Flash - dt * 8);
-                z.Sr.color = Color.Lerp(Color.white, new Color(1f, 0.4f, 0.4f), z.Flash);
+                z.Sr.color = Color.Lerp(z.BaseTint, new Color(1f, 0.4f, 0.4f), z.Flash);
                 float bob = Mathf.Sin(Time.time * 6f + z.Phase) * 0.04f;
                 z.Sr.transform.position = new Vector3(p.x, p.y + bob, 0);
                 z.Sr.sortingOrder = Mathf.RoundToInt(-p.y * 100);
@@ -1039,6 +1224,43 @@ namespace Ashfall
                 }
                 if (p.y < DespawnY) { Destroy(z.T.gameObject); _zombies.RemoveAt(i); }
             }
+        }
+
+        IEnumerator StalkerLeap(Zombie z)
+        {
+            if (z == null || z.Hp <= 0 || z.T == null) yield break;
+            Vector2 from = z.T.position, to = SquadPos;
+            float dur = 0.9f, r = 1.15f, t = 0f;
+            var mark = new GameObject("leapTele").AddComponent<SpriteRenderer>();
+            mark.transform.SetParent(_world, false);
+            mark.sprite = Art.Ring; mark.sharedMaterial = Art.AdditiveHot; mark.sortingOrder = -27000;
+            mark.transform.position = to; mark.transform.localScale = new Vector3(r * 2f, r * 1.3f, 1);
+            while (t < dur && !_over && z.Hp > 0 && z.T != null)
+            {
+                t += Time.deltaTime;
+                mark.color = new Color(1f, 0.25f, 0.25f, 0.65f + 0.35f * Mathf.Sin(t * 28f));
+                yield return null;
+            }
+            Destroy(mark.gameObject);
+            if (_over || z.Hp <= 0 || z.T == null) yield break;
+            from = z.T.position;
+            t = 0f;
+            while (t < 0.24f && !_over && z.Hp > 0 && z.T != null)
+            {
+                t += Time.deltaTime;
+                z.T.position = Vector2.Lerp(from, to, t / 0.24f);
+                yield return null;
+            }
+            if (_over || z.Hp <= 0 || z.T == null) yield break;
+            Fx.I.Ring(to, Art.Red, 0.3f, 2.2f, 0.25f);
+            if (Vector2.Distance(SquadPos, to) < r + CrowdRadius * 0.45f)
+            {
+                LoseSoldiers(z.Weight, to);
+                z.Hp = 0;
+                Fx.I.Blood(to + Vector2.up * 0.5f, 10, new Color(0.35f, 0.45f, 0.15f));
+                Destroy(z.T.gameObject);
+            }
+            else z.LeapStarted = false;
         }
 
         void UpdateBoss(Zombie z, float dt)
@@ -1205,7 +1427,9 @@ namespace Ashfall
                     var p = new Vector2(x + Random.Range(-0.4f, 0.4f), y + Random.Range(-0.3f, 0.3f));
                     Fx.I.Explosion(p, 1.05f, hot);
                     foreach (var z in _zombies.ToList())
-                        if (z.T != null && z.Hp > 0 && !z.Boss && Vector2.Distance(z.T.position, p) < 2.5f) Damage(z, z.MaxHp * 6f + 100f, true);
+                        if (z.T != null && z.Hp > 0 && !z.Boss && Vector2.Distance(z.T.position, p) < 2.5f) Damage(z, z.MaxHp * 6f + 100f, true, true);
+                    foreach (var b in _barrels.ToList())
+                        if (!b.Detonated && b.T != null && Vector2.Distance(b.T.position, p) < 2.5f) DamageBarrel(b, b.Hp + 1);
                     foreach (var c in _crates.ToList())
                         if (c.Hp > 0 && Vector2.Distance(c.T.position, p) < 2.5f) DamageCrate(c, c.Hp + 1);
                 }
@@ -1265,7 +1489,8 @@ namespace Ashfall
                         rig.transform.position = new Vector3(x, y, 0);
                         Fx.I.Glow(new Vector2(x, y - 0.5f), new Color(1, 0.6f, 0.3f), 1.5f, 0.2f);
                         foreach (var z in _zombies.ToList()) if (z.Hp > 0 && z.T != null && !hit.Contains(z) && Mathf.Abs(z.T.position.x - x) < 1.6f && Mathf.Abs(z.T.position.y - y) < 1.2f)
-                            { hit.Add(z); Damage(z, z.Boss ? z.MaxHp * 0.12f : z.MaxHp * 5, false); Fx.I.Explosion(z.T.position, 0.6f, new Color(1, 0.5f, 0.2f)); }
+                            { hit.Add(z); Damage(z, z.Boss ? z.MaxHp * 0.12f : z.MaxHp * 5, false, true); Fx.I.Explosion(z.T.position, 0.6f, new Color(1, 0.5f, 0.2f)); }
+                        foreach (var b in _barrels.ToList()) if (!b.Detonated && b.T != null && Mathf.Abs(b.T.position.x - x) < 1.6f && Mathf.Abs(b.T.position.y - y) < 1.2f) DamageBarrel(b, b.Hp + 1);
                         foreach (var c in _crates.ToList()) if (c.T != null && c.Hp > 0 && Mathf.Abs(c.T.position.x - x) < 1.6f && Mathf.Abs(c.T.position.y - y) < 1.2f) DamageCrate(c, c.Hp + 1);
                         yield return null;
                     }
@@ -1325,8 +1550,9 @@ namespace Ashfall
                     Survivors = m.Count - lost, Wounded = lost - dead, Dead = dead, Kills = _kills / Mathf.Max(1, _march.Count), DamageDealt = m.Count,
                 });
             }
-            void Z(string u, int k) { if (k > 0) r.Squads.Add(new SquadResult { SquadId = id++, Side = Side.Enemy, UnitId = u, Initial = k, Dead = k }); }
-            Z("shambler", _killsShambler); Z("spitter", _killsSpitter); Z("brute", _killsBrute);
+            foreach (var kv in _killsByKind)
+                if (kv.Value > 0 && Db.Units.ContainsKey(kv.Key))
+                    r.Squads.Add(new SquadResult { SquadId = id++, Side = Side.Enemy, UnitId = kv.Key, Initial = kv.Value, Dead = kv.Value });
             return r;
         }
 

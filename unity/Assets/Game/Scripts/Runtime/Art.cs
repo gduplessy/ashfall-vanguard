@@ -135,6 +135,29 @@ namespace Ashfall
             return s != null ? s : Get(fallback);
         }
 
+        public static Sprite ZombieSprite(string kind, out Color tint)
+        {
+            var bespoke = Get("zombie_" + kind, silent: true);
+            if (bespoke != null) { tint = Color.white; return bespoke; }
+            switch (kind)
+            {
+                case "runner": tint = new Color(1f, 0.72f, 0.55f); return Get("zombie_shambler");
+                case "bloater": tint = new Color(0.72f, 1f, 0.35f); return Get("zombie_spitter");
+                case "shielder": tint = new Color(0.65f, 0.82f, 1f); return Get("zombie_brute");
+                case "howler": tint = new Color(0.88f, 0.52f, 1f); return Get("zombie_spitter");
+                case "stalker": tint = new Color(1f, 0.45f, 0.45f); return Get("zombie_shambler");
+                default: tint = Color.white; return Get("zombie_shambler");
+            }
+        }
+
+        public static Sprite BarrelSprite(out Color tint)
+        {
+            var bespoke = Get("prop_barrel", silent: true);
+            if (bespoke != null) { tint = Color.white; return bespoke; }
+            tint = new Color(1f, 0.32f, 0.22f);
+            return Get("crate_supply") ?? Rounded;
+        }
+
         public static string UnitSprite(string unitId) => unitId.StartsWith("boss_") ? unitId :
             (unitId == "brawler" || unitId == "marksman" || unitId == "rig") ? "troop_" + unitId : "zombie_" + unitId;
 

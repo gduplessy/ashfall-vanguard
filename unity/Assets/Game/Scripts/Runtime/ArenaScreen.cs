@@ -37,7 +37,8 @@ namespace Ashfall
         class AEnemy
         {
             public string Kind; public UnitClass Class; public Transform T; public SpriteRenderer Sr, Shadow;
-            public float Hp, MaxHp, Speed, Radius, Height, Flash, AtkT, Dmg, Phase; public bool Boss;
+            public float Hp, MaxHp, Speed, Radius, Height, Flash, AtkT, Dmg, Phase; public bool Boss, Leaping;
+            public Color BaseTint = Color.white;
             public Vector2 Pos { get => T.position; set => T.position = value; }
             public Vector2 Center => Pos + new Vector2(0, Height * 0.45f);
         }
@@ -65,7 +66,7 @@ namespace Ashfall
         float _dmgMult = 1, _rateMult = 1, _armorAdd, _warcryT, _shieldT, _fireFieldT;
         Vector2 _fireFieldPos;
         bool _over;
-        int _killsShambler, _killsSpitter, _killsBrute;
+        readonly Dictionary<string, int> _killsByKind = new Dictionary<string, int>();
         ASquad _selected, _drag; bool _pendingTap; Vector2 _pressPos;
         readonly List<SpriteRenderer> _dragDots = new List<SpriteRenderer>();
         SpriteRenderer _dragRing;
@@ -412,7 +413,7 @@ namespace Ashfall
                     if (target is ACrate sc) DamageCrate(sc, volley, q);
                     foreach (var e in _enemies.ToList())
                         if (e.Hp > 0 && Vector2.Distance(e.Center, tp) < q.Splash + e.Radius)
-                            DamageEnemy(e, (e == target ? 1f : 0.5f) * volley * Counter.Mult(q.Def.Class, e.Class) / Counter.Mult(q.Def.Class, enemy?.Class ?? e.Class), q);
+                            DamageEnemy(e, (e == target ? 1f : 0.5f) * volley * Counter.Mult(q.Def.Class, e.Class) / Counter.Mult(q.Def.Class, enemy?.Class ?? e.Class), q, ignoreArmor: true);
                 }));
             }
             else if (enemy != null) DamageEnemy(enemy, volley, q);
@@ -489,19 +490,26 @@ namespace Ashfall
         {
             var go = new GameObject(kind); go.transform.SetParent(_world, false);
             var z = new AEnemy { Kind = kind, Class = Db.Units[kind].Class, T = go.transform, Phase = Random.value * 10 };
-            z.Sr = go.AddComponent<SpriteRenderer>(); z.Sr.sprite = Art.Get("zombie_" + kind); z.Sr.sharedMaterial = Art.Lit;
-            z.Height = kind == "brute" ? 2.1f : 1.4f;
-            z.Radius = kind == "brute" ? 0.7f : 0.38f;
+            z.Sr = go.AddComponent<SpriteRenderer>(); z.Sr.sprite = Art.ZombieSprite(kind, out z.BaseTint); z.Sr.sharedMaterial = Art.Lit; z.Sr.color = z.BaseTint;
+            float hp;
+            switch (kind)
+            {
+                case "runner": z.Height = 1.3f; z.Radius = 0.34f; hp = 20; z.Speed = Random.Range(2.4f, 3.0f); z.Dmg = 10; break;
+                case "bloater": z.Height = 1.85f; z.Radius = 0.55f; hp = 56; z.Speed = 0.9f; z.Dmg = 14; break;
+                case "shielder": z.Height = 1.85f; z.Radius = 0.55f; hp = 110; z.Speed = 0.9f; z.Dmg = 16; break;
+                case "howler": z.Height = 1.55f; z.Radius = 0.42f; hp = 52; z.Speed = 0.85f; z.Dmg = 10; break;
+                case "stalker": z.Height = 1.48f; z.Radius = 0.40f; hp = 48; z.Speed = 1.8f; z.Dmg = 18; break;
+                case "spitter": z.Height = 1.4f; z.Radius = 0.38f; hp = 24; z.Speed = 1.0f; z.Dmg = 14; break;
+                case "brute": z.Height = 2.1f; z.Radius = 0.7f; hp = 180; z.Speed = 0.8f; z.Dmg = 30; break;
+                default: z.Height = 1.4f; z.Radius = 0.38f; hp = 32; z.Speed = Random.Range(1.2f, 1.7f); z.Dmg = 9; break;
+            }
             go.transform.localScale = Vector3.one * (z.Height / z.Sr.sprite.bounds.size.y);
             var sh = new GameObject("sh").AddComponent<SpriteRenderer>(); sh.transform.SetParent(go.transform, false);
             sh.sprite = Art.Shadow; sh.sharedMaterial = Art.Unlit; sh.color = new Color(0, 0, 0, 0.5f);
             float sw = z.Sr.sprite.bounds.size.x * 0.7f; sh.transform.localScale = new Vector3(sw, sw * 0.3f, 1); z.Shadow = sh;
-            float hp = kind == "shambler" ? 32 : kind == "spitter" ? 24 : 180;
             z.MaxHp = z.Hp = hp * _hpMult;
-            z.Speed = kind == "shambler" ? Random.Range(1.2f, 1.7f) : kind == "spitter" ? 1.0f : 0.8f;
-            z.Dmg = kind == "shambler" ? 9 : kind == "spitter" ? 14 : 30;
             z.Dmg *= 0.7f * Mathf.Pow(_hpMult, 0.85f);
-            z.AtkT = Random.Range(0.5f, 1.5f);
+            z.AtkT = kind == "howler" ? 4.2f : Random.Range(0.5f, 1.5f);
             go.transform.position = pos;
             _enemies.Add(z);
             return z;
@@ -516,7 +524,15 @@ namespace Ashfall
             for (int i = 0; i < n; i++)
             {
                 float side = i % 2 == 0 ? -1 : 1;
-                string kind = Random.value < 0.3f ? "spitter" : (_level.Level >= 10 && Random.value < 0.15f) ? "brute" : "shambler";
+                float r = Random.value;
+                string kind = "shambler";
+                if (_level.Level >= 15 && r < 0.14f) kind = "stalker";
+                else if (_level.Level >= 15 && r < 0.25f) kind = "howler";
+                else if (_level.Level >= 10 && r < 0.38f) kind = "shielder";
+                else if (r < 0.50f) kind = "bloater";
+                else if (r < 0.68f) kind = "spitter";
+                else if (r < 0.84f) kind = "runner";
+                else if (_level.Level >= 10) kind = "brute";
                 SpawnAdd(kind, new Vector2(side * Random.Range(3.5f, 4.8f), Random.Range(2.5f, 6.5f)));
             }
         }
@@ -527,10 +543,29 @@ namespace Ashfall
             {
                 var e = _enemies[i];
                 if (e.Hp <= 0 || e.T == null) { _enemies.RemoveAt(i); continue; }
-                if (e.Boss) continue;
+                if (e.Boss || e.Leaping) continue;
                 var target = _squads.Where(q => !q.Dead).OrderBy(q => Vector2.Distance(q.Center, e.Center)).FirstOrDefault();
                 if (target == null) continue;
                 float d = Vector2.Distance(target.Center, e.Pos);
+                if (e.Kind == "howler")
+                {
+                    if (d > 7.5f) e.Pos = Vector2.MoveTowards(e.Pos, target.Pos, e.Speed * dt);
+                    e.AtkT -= dt;
+                    if (e.AtkT <= 0)
+                    {
+                        e.AtkT = 4.5f;
+                        Fx.I.Ring(e.Center, new Color(0.85f, 0.4f, 1f), 0.4f, 3f, 0.4f);
+                        SpawnAdd("shambler", e.Pos + new Vector2(-0.7f, -0.4f));
+                        SpawnAdd("shambler", e.Pos + new Vector2(0.7f, -0.4f));
+                    }
+                    continue;
+                }
+                if (e.Kind == "stalker" && d < 6.5f && d > 2.2f && e.AtkT <= 0)
+                {
+                    e.AtkT = 4.0f;
+                    StartCoroutine(ArenaStalkerPounce(e, target.Pos));
+                    continue;
+                }
                 float reach = e.Kind == "spitter" ? 6f : target.Radius + e.Radius + 0.2f;
                 if (d > reach) e.Pos = Vector2.MoveTowards(e.Pos, target.Pos, e.Speed * dt);
                 else
@@ -556,13 +591,30 @@ namespace Ashfall
             }
         }
 
+        IEnumerator ArenaStalkerPounce(AEnemy e, Vector2 at)
+        {
+            e.Leaping = true;
+            yield return Telegraph(at, 1.2f, 0.85f, new Color(1f, 0.3f, 0.25f));
+            if (_over || e.Hp <= 0 || e.T == null) { e.Leaping = false; yield break; }
+            Vector2 from = e.Pos;
+            float t = 0;
+            while (t < 0.22f && !_over && e.Hp > 0 && e.T != null)
+            {
+                t += Time.deltaTime;
+                e.Pos = Vector2.Lerp(from, at, t / 0.22f);
+                yield return null;
+            }
+            if (!_over && e.Hp > 0 && e.T != null) AreaHit(at, 1.2f, 0f, e.Dmg * 1.4f, Art.Red);
+            e.Leaping = false;
+        }
+
         void UpdateEnemyVisuals(float dt)
         {
             foreach (var e in _enemies)
             {
                 if (e.T == null || e.Hp <= 0) continue;
                 e.Flash = Mathf.Max(0, e.Flash - dt * 8);
-                e.Sr.color = Color.Lerp(Color.white, new Color(1f, 0.4f, 0.4f), e.Flash);
+                e.Sr.color = Color.Lerp(e.BaseTint, new Color(1f, 0.4f, 0.4f), e.Flash);
                 e.Sr.sortingOrder = Mathf.RoundToInt(-e.Pos.y * 100);
                 e.Shadow.sortingOrder = e.Sr.sortingOrder - 1;
                 if (!e.Boss)
@@ -591,7 +643,7 @@ namespace Ashfall
                 if (_over) break;
                 if (e.T == null || e.Hp <= 0) continue;
                 Fx.I.Explosion(e.Center, 0.8f, hot);
-                DamageEnemy(e, e.MaxHp * 4f + 50f, null);
+                DamageEnemy(e, e.MaxHp * 4f + 50f, null, ignoreArmor: true);
                 Sfx.I.Play("boom", 0.45f, 0.15f);
                 yield return new WaitForSeconds(0.04f);
             }
@@ -615,25 +667,41 @@ namespace Ashfall
             _striking = false;
         }
 
-        void DamageEnemy(AEnemy e, float dmg, ASquad by)
+        void DamageEnemy(AEnemy e, float dmg, ASquad by, bool ignoreArmor = false)
         {
-            if (e.Hp <= 0) return;
+            if (e.Hp <= 0 || e.T == null) return;
+            if (e.Kind == "shielder" && !ignoreArmor)
+            {
+                dmg *= 0.4f;
+                Fx.I.Sparks(e.Center, 2, new Color(0.6f, 0.85f, 1f));
+            }
             float dealt = Mathf.Min(e.Hp, dmg);
             e.Hp -= dmg; e.Flash = 1;
             if (by != null) by.Dealt += dealt;
             if (e.Boss || dmg > e.MaxHp * 0.25f) Fx.I.Number(e.Center + Random.insideUnitCircle * 0.6f, UI.Num(dmg), e.Boss ? Color.white : new Color(1f, 0.85f, 0.5f), e.Boss ? 1.1f : 0.8f);
             if (e.Hp > 0) return;
+            e.Hp = 0;
             ClearFocus(e);
             if (by != null) by.Kills++;
             float mult = _combo != null ? _combo.Kill() : 1f;
             foreach (var c in _cards) c.Energy = Mathf.Min(100, c.Energy + (e.Kind == "brute" ? 8 : 3) * mult);
             if (!_striking && _strike != null) _strike.AddKill((e.Kind == "brute" ? 8f : 3.5f) * mult);
-            if (e.Kind == "shambler") _killsShambler++; else if (e.Kind == "spitter") _killsSpitter++; else if (e.Kind == "brute") _killsBrute++;
-            Fx.I.Blood(e.Center, e.Boss ? 40 : 10, new Color(0.35f, 0.45f, 0.15f));
-            Fx.I.Decal(e.Pos, new Color(0.2f, 0.28f, 0.08f, 0.6f), e.Boss ? 3f : 0.8f);
+            if (!e.Boss) _killsByKind[e.Kind] = (_killsByKind.TryGetValue(e.Kind, out int kc) ? kc : 0) + 1;
+            Vector2 pos = e.Pos, center = e.Center;
+            Fx.I.Blood(center, e.Boss ? 40 : 10, new Color(0.35f, 0.45f, 0.15f));
+            Fx.I.Decal(pos, new Color(0.2f, 0.28f, 0.08f, 0.6f), e.Boss ? 3f : 0.8f);
+            if (e.Kind == "bloater")
+            {
+                Fx.I.Explosion(center, 1.3f, Art.Acid);
+                Sfx.I.Play("boom", 0.55f, 0.2f, 0.06f);
+                foreach (var other in _enemies.ToList())
+                    if (other != e && other.Hp > 0 && other.T != null && !other.Boss && Vector2.Distance(other.Pos, pos) < 2.5f + other.Radius)
+                        DamageEnemy(other, e.MaxHp * 1.3f, by, ignoreArmor: true);
+                AreaHit(pos, 1.9f, 0f, e.Dmg * 1.4f, Art.Acid);
+            }
             if (e.Boss)
             {
-                Fx.I.Explosion(e.Center, 3f, new Color(1f, 0.5f, 0.2f));
+                Fx.I.Explosion(center, 3f, new Color(1f, 0.5f, 0.2f));
                 CameraRig.I.Shake(1f);
                 Sfx.I.Play("boom", 1f, 0);
             }
@@ -1055,8 +1123,9 @@ namespace Ashfall
             }
             int hpPct = won ? 0 : Mathf.Clamp(Mathf.CeilToInt(100f * _boss.Hp / _boss.MaxHp), 1, 100);
             r.Squads.Add(new SquadResult { SquadId = id++, Side = Side.Enemy, UnitId = _bossId, Initial = 100, Dead = 100 - hpPct, Survivors = hpPct });
-            void Z(string u, int k) { if (k > 0) r.Squads.Add(new SquadResult { SquadId = id++, Side = Side.Enemy, UnitId = u, Initial = k, Dead = k }); }
-            Z("shambler", _killsShambler); Z("spitter", _killsSpitter); Z("brute", _killsBrute);
+            foreach (var kv in _killsByKind)
+                if (kv.Value > 0 && Db.Units.ContainsKey(kv.Key))
+                    r.Squads.Add(new SquadResult { SquadId = id++, Side = Side.Enemy, UnitId = kv.Key, Initial = kv.Value, Dead = kv.Value });
             var notes = SaveData.Current.Apply(r, _level);
             notes.Insert(0, won ? $"{_bossDef.Name} slain in {Mathf.RoundToInt(_time)}s" : $"{_bossDef.Name} survived with {hpPct}% HP");
             if (_combo != null && _combo.Best >= 3) notes.Insert(1, $"Best combo x{_combo.Best}");
