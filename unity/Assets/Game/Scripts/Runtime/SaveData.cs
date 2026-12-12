@@ -13,6 +13,13 @@ namespace Ashfall
 
         public static SaveData Current { get; private set; }
 
+        public bool IsDevUnlocked =>
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            devUnlock;
+#else
+            false;
+#endif
+
         public static void Load()
         {
             var json = PlayerPrefs.GetString(Key, "");
@@ -33,6 +40,9 @@ namespace Ashfall
                 }
             }
             Current.Sanitize();
+#if !(UNITY_EDITOR || DEVELOPMENT_BUILD)
+            Current.devUnlock = false;
+#endif
         }
 
         public static void Reset()

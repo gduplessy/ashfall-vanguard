@@ -152,16 +152,21 @@ namespace Ashfall
             var back = UI.Btn(bar.transform, "<", () => { Sfx.I.Play("ui"); GameBoot.I.ShowMenu(); }, UI.Style.Ghost, 50);
             back.GetComponent<RectTransform>().At(0, 0.5f, 110, 110, 20, 0);
             UI.Title(bar.transform, "Horde Map", 42, Color.white, TextAlignmentOptions.Left).rectTransform.At(0, 1, 360, 56, 150, -20);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
             var dev = UI.Btn(bar.transform, s.devUnlock ? "All zones: ON" : "All zones: OFF", () =>
             {
                 s.devUnlock = !s.devUnlock; s.Save(); Sfx.I.Play("ui"); GameBoot.I.ShowMap();
             }, s.devUnlock ? UI.Style.Primary : UI.Style.Ghost, 18);
             dev.GetComponent<RectTransform>().At(1, 1, 185, 50, -18, -22);
+            float btnRight = -214f;
+#else
+            float btnRight = -18f;
+#endif
             string endlessLbl = s.bestEndlessSeconds > 0 ? $"Endless ({s.bestEndlessSeconds}s)" : "Endless";
             var endless = UI.Btn(bar.transform, endlessLbl, () => { Sfx.I.Play("ui"); GameBoot.I.ShowEndlessFormation(); }, UI.Style.Danger, 19);
-            endless.GetComponent<RectTransform>().At(1, 1, 190, 50, -214, -22);
+            endless.GetComponent<RectTransform>().At(1, 1, 190, 50, btnRight, -22);
             var armoryBtn = UI.Btn(bar.transform, $"Armory · {UI.Num(s.scrap)}", () => { Sfx.I.Play("ui"); ShowArmory(); }, UI.Style.Primary, 19);
-            armoryBtn.GetComponent<RectTransform>().At(1, 1, 210, 50, -415, -22);
+            armoryBtn.GetComponent<RectTransform>().At(1, 1, 210, 50, btnRight - 201f, -22);
             var troops = UI.Txt(bar.transform, $"T{s.tier}   Brawler <b>{UI.Num(s.brawler)}</b>   Marksman <b>{UI.Num(s.marksman)}</b>   Rig <b>{UI.Num(s.rig)}</b>   <color=#ffb070>Scrap <b>{UI.Num(s.scrap)}</b></color>", 26, Art.TextDim, TextAlignmentOptions.Left);
             troops.rectTransform.At(0, 0, 900, 50, 150, 26);
         }
@@ -170,7 +175,7 @@ namespace Ashfall
         {
             var s = SaveData.Current;
             var def = Campaign.Get(lvl);
-            bool cleared = lvl <= s.cleared, current = lvl == s.cleared + 1, locked = !s.devUnlock && lvl > s.cleared + 1;
+            bool cleared = lvl <= s.cleared, current = lvl == s.cleared + 1, locked = !s.IsDevUnlocked && lvl > s.cleared + 1;
             float size = def.IsBoss ? 220 : 150;
             var ring = UI.Img(content, Art.Circle, locked ? new Color(0.15f, 0.15f, 0.17f, 0.95f) : cleared ? new Color(0.1f, 0.3f, 0.3f, 0.95f) : new Color(0.25f, 0.12f, 0.03f, 0.95f), $"node{lvl}");
             var rt = ring.rectTransform; rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0); rt.sizeDelta = new Vector2(size, size); rt.anchoredPosition = pos;
