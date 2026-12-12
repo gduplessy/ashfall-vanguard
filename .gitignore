@@ -1,0 +1,45 @@
+# Unity generated folders
+unity/[Ll]ibrary/
+unity/[Tt]emp/
+unity/[Oo]bj/
+unity/[Bb]uild/
+unity/[Bb]uilds/
+unity/[Ll]ogs/
+unity/[Uu]ser[Ss]ettings/
+unity/.utmp/
+unity/.vs/
+unity/.idea/
+unity/*.csproj
+unity/*.sln
+unity/*.userprefs
+unity/*.pidb
+unity/*.booproj
+unity/*.svd
+unity/*.pdb
+unity/*.mdb
+unity/*.opendb
+unity/*.VC.db
+unity/MemoryCaptures/
+unity/Recordings/
+
+# Builds, logs, and raw/generated local art scratch
+Builds/
+logs/
+art/logs/
+art/raw/
+
+# .NET tools & Python
+tools/**/bin/
+tools/**/obj/
+__pycache__/
+*.pyc
+.venv/
+
+# Keystores & secrets
+*.keystore
+*.jks
+*.p12
+.env
+.env.*
+.DS_Store
+Thumbs.db

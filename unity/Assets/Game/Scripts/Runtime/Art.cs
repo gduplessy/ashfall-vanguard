@@ -1,0 +1,141 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Ashfall
+{
+    /// <summary>Loads generated sprites and builds procedural FX/UI textures at boot.</summary>
+    public static class Art
+    {
+        static readonly Dictionary<string, Sprite> _cache = new Dictionary<string, Sprite>();
+
+        public static Material Additive, AdditiveHot, Unlit, Lit;
+        public static Sprite Glow, Dot, Smoke, Streak, Ring, Shadow, Splat, White, Rounded, RoundedBorder, Gradient, Circle, Crack, Hex;
+
+        public static readonly Color Orange = new Color(1f, 0.56f, 0.16f);
+        public static readonly Color Teal = new Color(0.26f, 0.86f, 0.84f);
+        public static readonly Color Red = new Color(0.92f, 0.22f, 0.2f);
+        public static readonly Color Acid = new Color(0.55f, 1f, 0.25f);
+        public static readonly Color Panel = new Color(0.06f, 0.07f, 0.08f, 0.9f);
+        public static readonly Color PanelLight = new Color(0.13f, 0.14f, 0.16f, 0.95f);
+        public static readonly Color TextDim = new Color(0.7f, 0.72f, 0.74f);
+
+        public static void Init()
+        {
+            Additive = new Material(Resources.Load<Material>("Materials/Additive"));
+            AdditiveHot = new Material(Additive); AdditiveHot.SetFloat("_Intensity", 6f);
+            Unlit = Resources.Load<Material>("Materials/Unlit");
+            // Light2D-lit sprites render magenta on some mobile GPUs (seen on Tensor G5 / PowerVR).
+            // World sprites are unlit; lighting is faked with additive glow sprites.
+            Lit = Unlit;
+
+            Glow = Make("glow", 128, (x, y) => { float d = R(x, y); return new Color(1, 1, 1, Mathf.Pow(Mathf.Clamp01(1 - d), 2.2f)); });
+            Dot = Make("dot", 64, (x, y) => { float d = R(x, y); return new Color(1, 1, 1, Mathf.Clamp01((1 - d) * 4f)); });
+            Circle = Make("circle", 256, (x, y) => { float d = R(x, y); return new Color(1, 1, 1, Mathf.Clamp01((1 - d) * 60f)); });
+            Smoke = Make("smoke", 128, (x, y) =>
+            {
+                float d = R(x, y);
+                float n = Mathf.PerlinNoise(x * 4.1f + 3, y * 4.1f + 7) * 0.6f + Mathf.PerlinNoise(x * 9f, y * 9f) * 0.4f;
+                return new Color(1, 1, 1, Mathf.Clamp01((1 - d) * 1.6f - 0.25f) * Mathf.Lerp(0.4f, 1f, n));
+            });
+            Streak = Make("streak", 64, (x, y) =>
+            {
+                float dx = Mathf.Abs(x - 0.5f) * 2f, dy = Mathf.Abs(y - 0.5f) * 2f;
+                return new Color(1, 1, 1, Mathf.Clamp01(1 - dy) * Mathf.Pow(Mathf.Clamp01(1 - dx), 0.6f));
+            });
+            Ring = Make("ring", 256, (x, y) => { float d = R(x, y); return new Color(1, 1, 1, Mathf.Clamp01(1 - Mathf.Abs(d - 0.85f) * 12f)); });
+            Shadow = Make("shadow", 128, (x, y) => { float d = R(x, y); return new Color(0, 0, 0, Mathf.Clamp01(1 - d) * 0.9f); });
+            Splat = Make("splat", 128, (x, y) =>
+            {
+                float d = R(x, y);
+                float n = Mathf.PerlinNoise(x * 6 + 11, y * 6 + 5);
+                return new Color(1, 1, 1, Mathf.Clamp01((0.75f - d + (n - 0.5f) * 0.7f) * 6f));
+            });
+            Crack = Make("crack", 128, (x, y) =>
+            {
+                float a = Mathf.Atan2(y - 0.5f, x - 0.5f) * 3f;
+                float d = R(x, y);
+                float lines = Mathf.Abs(Mathf.Sin(a + Mathf.PerlinNoise(x * 5, y * 5) * 4f));
+                return new Color(0, 0, 0, Mathf.Clamp01((0.06f - lines * 0.4f) * 20f) * Mathf.Clamp01(1 - d) * 0.8f);
+            });
+            Hex = Make("hex", 128, (x, y) =>
+            {
+                float d = R(x, y);
+                float edge = Mathf.Clamp01(1 - Mathf.Abs(d - 0.9f) * 10f);
+                float fill = Mathf.Clamp01(1 - d) * 0.25f;
+                return new Color(1, 1, 1, Mathf.Max(edge, fill));
+            });
+            White = Make("white", 8, (x, y) => Color.white);
+            Gradient = Make("gradient", 64, (x, y) => new Color(1, 1, 1, y));
+            Rounded = RoundedRect(64, 22, 0f);
+            RoundedBorder = RoundedRect(64, 22, 3f);
+        }
+
+        static float R(float x, float y) => Mathf.Sqrt((x - 0.5f) * (x - 0.5f) + (y - 0.5f) * (y - 0.5f)) * 2f;
+
+        static Sprite Make(string name, int size, System.Func<float, float, Color> f)
+        {
+            var t = new Texture2D(size, size, TextureFormat.RGBA32, true) { name = name, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            var px = new Color[size * size];
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                    px[y * size + x] = f((x + 0.5f) / size, (y + 0.5f) / size);
+            t.SetPixels(px); t.Apply(true, true);
+            return Sprite.Create(t, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), size);
+        }
+
+        /// <summary>9-sliced rounded rect; border > 0 gives an outline-only sprite.</summary>
+        static Sprite RoundedRect(int size, float radius, float border)
+        {
+            var t = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            var px = new Color[size * size];
+            float h = size / 2f;
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    float qx = Mathf.Abs(x + 0.5f - h) - (h - radius), qy = Mathf.Abs(y + 0.5f - h) - (h - radius);
+                    float outside = new Vector2(Mathf.Max(qx, 0), Mathf.Max(qy, 0)).magnitude + Mathf.Min(Mathf.Max(qx, qy), 0) - radius;
+                    float a = Mathf.Clamp01(0.5f - outside);
+                    if (border > 0) a *= Mathf.Clamp01(outside + border + 0.5f);
+                    px[y * size + x] = new Color(1, 1, 1, a);
+                }
+            t.SetPixels(px); t.Apply();
+            float b = radius + 2;
+            return Sprite.Create(t, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100, 0, SpriteMeshType.FullRect, new Vector4(b, b, b, b));
+        }
+
+        /// <summary>Stage map for this run: base, _b (night rain) or _c (foggy dawn), rolled when the stage is opened.</summary>
+        public static Sprite StageMap(string baseName)
+        {
+            if (_mapRoll.Key != baseName)
+            {
+                int v = Random.Range(0, 3);
+                string pick = v == 0 ? baseName : baseName + (v == 1 ? "_b" : "_c");
+                if (Resources.Load<Sprite>("Art/" + pick) == null) pick = baseName;
+                _mapRoll = new KeyValuePair<string, string>(baseName, pick);
+            }
+            return Get(_mapRoll.Value);
+        }
+        /// <summary>Forget the rolled variant so the next run of any stage rolls again.</summary>
+        public static void RerollStageMap() => _mapRoll = default;
+        static KeyValuePair<string, string> _mapRoll;
+
+        public static Sprite Get(string name)
+        {
+            if (_cache.TryGetValue(name, out var s)) return s;
+            s = Resources.Load<Sprite>("Art/" + name);
+            if (s == null) Debug.LogWarning($"[Art] missing sprite {name}");
+            _cache[name] = s;
+            return s;
+        }
+
+        public static string UnitSprite(string unitId) => unitId.StartsWith("boss_") ? unitId :
+            (unitId == "brawler" || unitId == "marksman" || unitId == "rig") ? "troop_" + unitId : "zombie_" + unitId;
+
+        public static string HeroSprite(string heroId) => "hero_" + heroId;
+
+        public static Color ClassColor(Sim.UnitClass c) => c == Sim.UnitClass.Melee ? new Color(0.95f, 0.45f, 0.25f)
+            : c == Sim.UnitClass.Ranged ? new Color(0.35f, 0.8f, 0.95f) : new Color(0.95f, 0.8f, 0.3f);
+
+        public static string ClassName(Sim.UnitClass c) => c == Sim.UnitClass.Melee ? "MELEE" : c == Sim.UnitClass.Ranged ? "RANGED" : "HEAVY";
+    }
+}

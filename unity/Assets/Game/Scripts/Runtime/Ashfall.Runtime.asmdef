@@ -1,0 +1,1 @@
+{ "name": "Ashfall.Runtime", "rootNamespace": "Ashfall", "references": ["Ashfall.Sim", "Unity.RenderPipelines.Universal.Runtime", "Unity.RenderPipelines.Universal.2D.Runtime", "Unity.RenderPipelines.Core.Runtime", "Unity.InputSystem", "UnityEngine.UI", "Unity.TextMeshPro"], "autoReferenced": true }

@@ -1,0 +1,314 @@
+using System.Collections.Generic;
+using TMPro;
+using UnityEngine;
+using UnityEngine.Rendering.Universal;
+
+namespace Ashfall
+{
+    /// <summary>Pooled sprite-particle system, flash lights, decals and floating combat text.</summary>
+    public class Fx : MonoBehaviour
+    {
+        public static Fx I { get; private set; }
+
+        class P
+        {
+            public Transform T; public SpriteRenderer Sr;
+            public Vector2 Vel; public float Life, Max, Grav, Drag, RotVel, S0, S1;
+            public Color C0, C1; public bool Active; public bool Stretch;
+        }
+
+        class L { public Light2D Light; public float Life, Max, I0; public bool Active; }
+        class Txt { public TextMeshPro T; public float Life, Max; public Vector3 Vel; public bool Active; public float Scale; }
+
+        const int PoolSize = 900;
+        readonly List<P> _ps = new List<P>(PoolSize);
+        readonly List<L> _ls = new List<L>();
+        readonly List<Txt> _ts = new List<Txt>();
+        readonly List<SpriteRenderer> _decals = new List<SpriteRenderer>();
+        int _next;
+        Transform _root;
+        public bool Ambient;
+
+        void Awake()
+        {
+            I = this;
+            _root = new GameObject("FxRoot").transform;
+            for (int i = 0; i < PoolSize; i++)
+            {
+                var go = new GameObject("p"); go.transform.SetParent(_root, false);
+                var sr = go.AddComponent<SpriteRenderer>();
+                go.SetActive(false);
+                _ps.Add(new P { T = go.transform, Sr = sr });
+            }
+            for (int i = 0; i < 40; i++)
+            {
+                var go = new GameObject("dmg"); go.transform.SetParent(_root, false);
+                var t = go.AddComponent<TextMeshPro>();
+                t.alignment = TextAlignmentOptions.Center; t.fontStyle = FontStyles.Bold;
+                t.textWrappingMode = TextWrappingModes.NoWrap;
+                t.outlineWidth = 0.25f; t.outlineColor = new Color32(0, 0, 0, 230);
+                t.sortingOrder = 30000;
+                go.SetActive(false);
+                _ts.Add(new Txt { T = t });
+            }
+        }
+
+        public void ClearAll()
+        {
+            foreach (var p in _ps) { p.Active = false; p.T.gameObject.SetActive(false); }
+            foreach (var t in _ts) { t.Active = false; t.T.gameObject.SetActive(false); }
+            foreach (var d in _decals) if (d) Destroy(d.gameObject);
+            _decals.Clear();
+            Ambient = false;
+        }
+
+        P Spawn(Sprite s, Material m, Vector2 pos, Vector2 vel, float life, Color c0, Color c1, float s0, float s1, int order, float grav = 0, float drag = 0, float rot = 0, float rotVel = 0)
+        {
+            P p = null;
+            for (int i = 0; i < PoolSize; i++)
+            {
+                var c = _ps[(_next + i) % PoolSize];
+                if (!c.Active) { p = c; _next = (_next + i + 1) % PoolSize; break; }
+            }
+            if (p == null) { p = _ps[_next]; _next = (_next + 1) % PoolSize; } // steal oldest-ish
+            p.Active = true; p.Stretch = false;
+            p.T.gameObject.SetActive(true);
+            p.T.position = new Vector3(pos.x, pos.y, 0);
+            p.T.rotation = Quaternion.Euler(0, 0, rot);
+            p.Sr.sprite = s; p.Sr.sharedMaterial = m; p.Sr.sortingOrder = order; p.Sr.color = c0;
+            p.Vel = vel; p.Life = 0; p.Max = life; p.C0 = c0; p.C1 = c1; p.S0 = s0; p.S1 = s1; p.Grav = grav; p.Drag = drag; p.RotVel = rotVel;
+            p.T.localScale = Vector3.one * s0;
+            return p;
+        }
+
+        static int Order(float y, int bias = 0) => Mathf.RoundToInt(-y * 100) + bias;
+
+        void Update()
+        {
+            float dt = Time.deltaTime;
+            for (int i = 0; i < PoolSize; i++)
+            {
+                var p = _ps[i];
+                if (!p.Active) continue;
+                p.Life += dt;
+                float k = p.Life / p.Max;
+                if (k >= 1) { p.Active = false; p.T.gameObject.SetActive(false); continue; }
+                p.Vel.y -= p.Grav * dt;
+                p.Vel *= 1f / (1f + p.Drag * dt);
+                p.T.position += (Vector3)(p.Vel * dt);
+                if (p.Stretch)
+                {
+                    float sp = p.Vel.magnitude;
+                    p.T.rotation = Quaternion.Euler(0, 0, Mathf.Atan2(p.Vel.y, p.Vel.x) * Mathf.Rad2Deg);
+                    float s = Mathf.Lerp(p.S0, p.S1, k);
+                    p.T.localScale = new Vector3(s * (1 + sp * 0.12f), s, 1);
+                }
+                else
+                {
+                    if (p.RotVel != 0) p.T.Rotate(0, 0, p.RotVel * dt);
+                    p.T.localScale = Vector3.one * Mathf.Lerp(p.S0, p.S1, k);
+                }
+                p.Sr.color = Color.Lerp(p.C0, p.C1, k);
+            }
+            foreach (var l in _ls)
+            {
+                if (!l.Active) continue;
+                l.Life += dt;
+                float k = l.Life / l.Max;
+                if (k >= 1) { l.Active = false; l.Light.gameObject.SetActive(false); continue; }
+                l.Light.intensity = l.I0 * (1 - k) * (1 - k);
+            }
+            foreach (var t in _ts)
+            {
+                if (!t.Active) continue;
+                t.Life += dt;
+                float k = t.Life / t.Max;
+                if (k >= 1) { t.Active = false; t.T.gameObject.SetActive(false); continue; }
+                t.T.transform.position += t.Vel * dt;
+                t.Vel *= 1f / (1f + 4f * dt);
+                float pop = k < 0.12f ? Mathf.Lerp(1.6f, 1f, k / 0.12f) : 1f;
+                t.T.transform.localScale = Vector3.one * t.Scale * pop;
+                var c = t.T.color; c.a = k > 0.7f ? 1 - (k - 0.7f) / 0.3f : 1; t.T.color = c;
+            }
+            if (Ambient) AmbientTick(dt);
+        }
+
+        float _emberAcc, _smokeAcc;
+        void AmbientTick(float dt)
+        {
+            var cam = GameBoot.I.Cam;
+            float h = cam.orthographicSize, w = h * cam.aspect;
+            _emberAcc += dt * 14f;
+            while (_emberAcc > 1)
+            {
+                _emberAcc--;
+                var pos = new Vector2(Random.Range(-w, w), -h - 0.5f);
+                var c = Color.Lerp(Art.Orange, new Color(1, 0.85f, 0.4f), Random.value);
+                Spawn(Art.Dot, Art.AdditiveHot, pos, new Vector2(Random.Range(-0.6f, 0.6f), Random.Range(1.4f, 3.2f)), Random.Range(5f, 9f),
+                    c, new Color(c.r, c.g * 0.4f, 0, 0), Random.Range(0.05f, 0.12f), 0.02f, 32000, -0.05f, 0.1f);
+            }
+            _smokeAcc += dt * 2.2f;
+            while (_smokeAcc > 1)
+            {
+                _smokeAcc--;
+                float side = Random.value < 0.5f ? -1 : 1;
+                var pos = new Vector2(side * Random.Range(w * 0.6f, w * 1.1f), Random.Range(-h, h));
+                Spawn(Art.Smoke, Art.Unlit, pos, new Vector2(-side * Random.Range(0.1f, 0.3f), Random.Range(0.1f, 0.4f)), Random.Range(6f, 10f),
+                    new Color(0.15f, 0.14f, 0.13f, 0.35f), new Color(0.1f, 0.1f, 0.1f, 0f), Random.Range(3f, 5f), Random.Range(6f, 9f), -30000, 0, 0, Random.Range(0, 360), Random.Range(-8, 8));
+            }
+        }
+
+        // ---------- Public effects ----------
+
+        public void Flash(Vector2 pos, Color c, float intensity, float radius, float life = 0.18f)
+        {
+            // Fake light: a soft additive glow instead of a Light2D.
+            Glow(pos, c * Mathf.Clamp01(0.25f + intensity * 0.18f), radius * 1.4f, life * 1.3f);
+        }
+
+        public void MuzzleFlash(Vector2 pos, Vector2 dir)
+        {
+            float ang = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
+            var p = Spawn(Art.Streak, Art.AdditiveHot, pos + dir * 0.15f, Vector2.zero, 0.07f, new Color(1, 0.8f, 0.4f), new Color(1, 0.4f, 0.1f, 0), 0.6f, 0.4f, 31000, 0, 0, ang);
+            p.T.localScale = new Vector3(0.7f, 0.25f, 1);
+            Spawn(Art.Glow, Art.Additive, pos, Vector2.zero, 0.08f, new Color(1, 0.7f, 0.3f), new Color(1, 0.3f, 0, 0), 0.7f, 0.3f, 31000);
+        }
+
+        public void Tracer(Vector2 from, Vector2 to, Color c, float speed = 38f)
+        {
+            var d = to - from; float dist = d.magnitude;
+            var p = Spawn(Art.Streak, Art.AdditiveHot, from, d / dist * speed, dist / speed, c, c, 0.22f, 0.22f, 31000);
+            p.Stretch = true;
+        }
+
+        public void Sparks(Vector2 pos, int n, Color c)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                var v = Random.insideUnitCircle.normalized * Random.Range(2f, 7f) + Vector2.up * 1.5f;
+                var p = Spawn(Art.Streak, Art.AdditiveHot, pos, v, Random.Range(0.15f, 0.35f), c, new Color(c.r, c.g * 0.3f, 0, 0), 0.12f, 0.05f, 31000, 9f, 2f);
+                p.Stretch = true;
+            }
+        }
+
+        public void Blood(Vector2 pos, int n, Color c)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                var v = Random.insideUnitCircle * 3f + Vector2.up * Random.Range(1f, 3f);
+                Spawn(Art.Dot, Art.Lit, pos, v, Random.Range(0.3f, 0.6f), c, new Color(c.r, c.g, c.b, 0), Random.Range(0.12f, 0.22f), 0.06f, Order(pos.y, 50), 10f, 1f);
+            }
+        }
+
+        public void Decal(Vector2 pos, Color c, float size, Sprite s = null)
+        {
+            var go = new GameObject("decal");
+            go.transform.position = pos;
+            go.transform.rotation = Quaternion.Euler(0, 0, Random.Range(0, 360));
+            go.transform.localScale = new Vector3(size, size * 0.55f, 1);
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = s ?? Art.Splat; sr.color = c; sr.sharedMaterial = Art.Lit; sr.sortingOrder = -29000;
+            _decals.Add(sr);
+            if (_decals.Count > 160) { if (_decals[0]) Destroy(_decals[0].gameObject); _decals.RemoveAt(0); }
+        }
+
+        public void Explosion(Vector2 pos, float scale, Color tint)
+        {
+            Flash(pos, tint, 4f * scale, 5f * scale, 0.35f);
+            Spawn(Art.Glow, Art.AdditiveHot, pos, Vector2.zero, 0.25f, Color.white, new Color(tint.r, tint.g * 0.5f, 0, 0), 1.5f * scale, 3.5f * scale, 31500);
+            Spawn(Art.Ring, Art.Additive, pos, Vector2.zero, 0.35f, new Color(1, 0.8f, 0.5f), new Color(1, 0.4f, 0.1f, 0), 0.5f * scale, 4f * scale, 31400);
+            for (int i = 0; i < 10; i++)
+            {
+                var v = Random.insideUnitCircle * 2.5f * scale + Vector2.up * scale;
+                Spawn(Art.Smoke, Art.AdditiveHot, pos, v, Random.Range(0.3f, 0.5f), new Color(1, 0.6f, 0.2f), new Color(0.6f, 0.1f, 0, 0), 0.6f * scale, 1.6f * scale, 31300, 0, 3f, Random.Range(0, 360), Random.Range(-90, 90));
+            }
+            for (int i = 0; i < 8; i++)
+            {
+                var v = Random.insideUnitCircle * 1.2f * scale + Vector2.up * 0.8f;
+                Spawn(Art.Smoke, Art.Unlit, pos, v, Random.Range(1.2f, 2.2f), new Color(0.12f, 0.11f, 0.1f, 0.8f), new Color(0.1f, 0.1f, 0.1f, 0), 0.8f * scale, 2.6f * scale, Order(pos.y, 200), -0.4f, 1.5f, Random.Range(0, 360), Random.Range(-30, 30));
+            }
+            Sparks(pos, (int)(14 * scale), new Color(1, 0.75f, 0.35f));
+            Decal(pos, new Color(0, 0, 0, 0.55f), 1.6f * scale, Art.Crack);
+        }
+
+        public void Ring(Vector2 pos, Color c, float from, float to, float life = 0.5f)
+            => Spawn(Art.Ring, Art.Additive, pos, Vector2.zero, life, c, new Color(c.r, c.g, c.b, 0), from, to, 31200);
+
+        public void Glow(Vector2 pos, Color c, float size, float life)
+            => Spawn(Art.Glow, Art.Additive, pos, Vector2.zero, life, c, new Color(c.r, c.g, c.b, 0), size, size * 1.3f, 31100);
+
+        public void Rising(Vector2 pos, Sprite s, Color c, int n, float spread)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                var o = Random.insideUnitCircle * spread;
+                Spawn(s, Art.Additive, pos + o, new Vector2(0, Random.Range(1.5f, 3f)), Random.Range(0.6f, 1.1f), c, new Color(c.r, c.g, c.b, 0), Random.Range(0.2f, 0.4f), 0.1f, 31000);
+            }
+        }
+
+        public void Fire(Vector2 pos, float spread)
+        {
+            var o = new Vector2(Random.Range(-spread, spread), Random.Range(-spread * 0.4f, spread * 0.4f));
+            var c = Color.Lerp(new Color(1, 0.5f, 0.1f), new Color(1, 0.85f, 0.3f), Random.value);
+            Spawn(Art.Smoke, Art.AdditiveHot, pos + o, new Vector2(Random.Range(-0.2f, 0.2f), Random.Range(1.2f, 2.2f)), Random.Range(0.4f, 0.7f), c, new Color(0.6f, 0.05f, 0, 0), 0.4f, 0.1f, Order(pos.y + o.y, 300), 0, 0, Random.Range(0, 360), 120);
+        }
+
+        public void FlameJet(Vector2 from, Vector2 to)
+        {
+            float life = Random.Range(0.28f, 0.4f);
+            var c = Color.Lerp(new Color(1, 0.55f, 0.15f), new Color(1, 0.9f, 0.45f), Random.value);
+            Spawn(Art.Smoke, Art.AdditiveHot, from, (to - from) / life, life, c, new Color(0.7f, 0.08f, 0, 0), 0.25f, 0.9f, 31000, -1.5f, 0.6f, Random.Range(0, 360), Random.Range(-200, 200));
+        }
+
+        public void Debris(Vector2 pos, Color c)
+        {
+            var v = new Vector2(Random.Range(-4f, 4f), Random.Range(3f, 8f));
+            Spawn(Art.White, Art.Lit, pos, v, Random.Range(0.6f, 1f), c, new Color(c.r, c.g, c.b, 0), Random.Range(0.12f, 0.25f), 0.1f, Order(pos.y, 400), 16f, 0.5f, Random.Range(0, 360), Random.Range(-600, 600));
+        }
+
+        /// <summary>Lobbed glowing projectile (acid spit, firebomb). Returns flight time.</summary>
+        public float Lob(Vector2 from, Vector2 to, Color c, float time = 0.45f)
+        {
+            var d = to - from;
+            float g = 14f;
+            var v = new Vector2(d.x / time, d.y / time + 0.5f * g * time);
+            Spawn(Art.Glow, Art.AdditiveHot, from, v, time, c, c, 0.55f, 0.45f, 31000, g);
+            Spawn(Art.Dot, Art.AdditiveHot, from, v, time, Color.white, c, 0.22f, 0.18f, 31001, g);
+            return time;
+        }
+
+        public void Number(Vector3 pos, string text, Color c, float scale = 1f)
+        {
+            foreach (var t in _ts)
+            {
+                if (t.Active) continue;
+                t.Active = true; t.Life = 0; t.Max = 1.1f; t.Scale = scale;
+                t.T.gameObject.SetActive(true);
+                t.T.text = text; t.T.color = c; t.T.fontSize = 6;
+                t.T.transform.position = pos + new Vector3(Random.Range(-0.3f, 0.3f), 0, 0);
+                t.Vel = new Vector3(Random.Range(-0.4f, 0.4f), 2.6f, 0);
+                return;
+            }
+        }
+    }
+
+    /// <summary>Camera shake + slow cinematic drift.</summary>
+    public class CameraRig : MonoBehaviour
+    {
+        public static CameraRig I { get; private set; }
+        float _trauma; Vector3 _base; public bool Drift;
+        void Awake() { I = this; _base = transform.position; }
+        public void Shake(float amount) => _trauma = Mathf.Min(1f, _trauma + amount);
+        public void ResetPos() { transform.position = _base; _trauma = 0; }
+        void LateUpdate()
+        {
+            float t = Time.time;
+            var drift = Drift ? new Vector3(Mathf.Sin(t * 0.13f) * 0.15f, Mathf.Sin(t * 0.09f) * 0.12f, 0) : Vector3.zero;
+            float s = _trauma * _trauma;
+            var shake = new Vector3((Mathf.PerlinNoise(t * 25, 1) - 0.5f) * 1.2f * s, (Mathf.PerlinNoise(1, t * 25) - 0.5f) * 1.2f * s, 0);
+            transform.position = _base + drift + shake;
+            transform.rotation = Quaternion.Euler(0, 0, (Mathf.PerlinNoise(t * 20, 5) - 0.5f) * 3f * s);
+            _trauma = Mathf.Max(0, _trauma - Time.unscaledDeltaTime * 1.6f);
+        }
+    }
+}
