@@ -43,7 +43,7 @@ Execute in the order below unless dependencies say otherwise. Each executor: rea
 | [012](012-hud-subcanvases-pooling-and-batching.md) | Isolate dynamic HUD sub-canvases, fix shadow batching, pool entities & optimize `Fx`/bullet loops | P2 | M | perf | 010, 011 | DONE |
 | [007](007-prune-unity-packages-and-stripping.md) | Prune unused/deprecated UPM packages, built-in modules, `BillingMode.json` & IL2CPP stripping | P3 | S | migration | 001 | DONE |
 | [005](005-gate-dev-unlock-cheat.md) | Gate `"All zones"` `devUnlock` toggle out of release builds (keep on while playtesting!) | P3 | S | security | 001 | DONE |
-| [015](015-android-release-signing-and-scripts.md) | Android Play Store release signing (AAB, R8, SemVer/versionCode) & harden build/art scripts | P3 | M | security | 001, 007 | TODO |
+| [015](015-android-release-signing-and-scripts.md) | Android Play Store release signing (AAB, R8, SemVer/versionCode) & harden build/art scripts | P3 | M | security | 001, 007 | DONE |
 
 ## Phase D — Final Story: Codex Graphics Refresh (Very End of Queue)
 
