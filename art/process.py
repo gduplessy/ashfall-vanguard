@@ -8,7 +8,9 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "art" / "raw"
 OUT = ROOT / "unity" / "Assets" / "Game" / "Resources" / "Art"
+ICON_OUT = ROOT / "unity" / "Assets" / "Game" / "Icons"
 OUT.mkdir(parents=True, exist_ok=True)
+ICON_OUT.mkdir(parents=True, exist_ok=True)
 
 # prefix -> (trim alpha, max longest side)
 RULES = {
@@ -17,8 +19,8 @@ RULES = {
     "boss_": (True, 1400),
     "hero_": (False, 512),
     "crate_": (True, 512),
+    "prop_": (True, 512),
     "icon_": (True, 256),
-    "bg_": (False, 2400),
     "keyart": (False, 2400),
     "map_bg": (False, 2400),
     "lane_": (False, 1536),
@@ -64,6 +66,8 @@ def rule_for(name: str):
 
 
 def process(src: Path):
+    if src.stem.startswith("bg_") or src.stem == "app_icon":
+        return
     trim, max_side = rule_for(src.stem)
     img = Image.open(src).convert("RGBA")
     if trim:
@@ -92,8 +96,8 @@ def make_icon():
     img = Image.open(src).convert("RGBA")
     s = min(img.size)
     img = img.crop(((img.width - s) // 2, 0, (img.width - s) // 2 + s, s)).resize((512, 512), Image.LANCZOS)
-    img.save(OUT / "app_icon.png")
-    print("app_icon.png")
+    img.save(ICON_OUT / "app_icon.png")
+    print("app_icon.png -> Icons/")
 
 
 if __name__ == "__main__":

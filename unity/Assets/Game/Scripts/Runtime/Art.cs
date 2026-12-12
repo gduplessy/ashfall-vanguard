@@ -98,7 +98,7 @@ namespace Ashfall
                     if (border > 0) a *= Mathf.Clamp01(outside + border + 0.5f);
                     px[y * size + x] = new Color(1, 1, 1, a);
                 }
-            t.SetPixels(px); t.Apply();
+            t.SetPixels(px); t.Apply(false, true);
             float b = radius + 2;
             return Sprite.Create(t, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100, 0, SpriteMeshType.FullRect, new Vector4(b, b, b, b));
         }
@@ -107,17 +107,21 @@ namespace Ashfall
         public static StageVariant CurrentVariant { get; private set; }
         public static Color StageTint { get; private set; } = Color.white;
 
+        static Sprite _loadedStageSprite;
+
         /// <summary>Stage map for this run: base, _b (night rain) or _c (foggy dawn), rolled when the stage is opened.</summary>
         public static Sprite StageMap(string baseName)
         {
-            if (_mapRoll.Key != baseName)
+            if (_mapRoll.Key != baseName || _loadedStageSprite == null)
             {
                 StageTint = Color.white;
                 int v = Random.Range(0, 3);
                 string pick = v == 0 ? baseName : baseName + (v == 1 ? "_b" : "_c");
-                if (Resources.Load<Sprite>("Art/" + pick) == null)
+                Sprite loaded = Resources.Load<Sprite>("Art/" + pick);
+                if (loaded == null)
                 {
-                    if (Resources.Load<Sprite>("Art/" + baseName) != null)
+                    loaded = Resources.Load<Sprite>("Art/" + baseName);
+                    if (loaded != null)
                         pick = baseName;
                     else
                     {
@@ -131,7 +135,9 @@ namespace Ashfall
                         if (!isArena && wrapped % 5 == 0) wrapped = Mathf.Max(1, wrapped - 1);
                         string fbBase = (isArena ? "arena_" : "lane_") + wrapped.ToString("00");
                         string fbPick = v == 0 ? fbBase : fbBase + (v == 1 ? "_b" : "_c");
-                        pick = Resources.Load<Sprite>("Art/" + fbPick) != null ? fbPick : fbBase;
+                        loaded = Resources.Load<Sprite>("Art/" + fbPick);
+                        if (loaded != null) pick = fbPick;
+                        else { pick = fbBase; loaded = Resources.Load<Sprite>("Art/" + fbBase); }
                         int sector = (Mathf.Max(1, lvl) - 1) / 5;
                         StageTint = sector == 4 ? new Color(0.75f, 0.9f, 1f) :
                                     sector == 5 ? new Color(0.72f, 0.85f, 0.88f) :
@@ -139,10 +145,25 @@ namespace Ashfall
                                     sector >= 7 ? new Color(1f, 0.72f, 0.72f) : Color.white;
                     }
                 }
+                if (_loadedStageSprite != null && _loadedStageSprite != loaded)
+                    UnloadStageMap();
+                _loadedStageSprite = loaded;
                 CurrentVariant = pick.EndsWith("_b") ? StageVariant.NightRain : pick.EndsWith("_c") ? StageVariant.FoggyDawn : StageVariant.Dusk;
                 _mapRoll = new KeyValuePair<string, string>(baseName, pick);
             }
-            return Get(_mapRoll.Value);
+            return _loadedStageSprite;
+        }
+
+        /// <summary>Unload the currently resident stage map texture from VRAM/RAM when leaving combat/formation.</summary>
+        public static void UnloadStageMap()
+        {
+            if (_loadedStageSprite != null)
+            {
+                var tex = _loadedStageSprite.texture;
+                Resources.UnloadAsset(_loadedStageSprite);
+                if (tex != null) Resources.UnloadAsset(tex);
+                _loadedStageSprite = null;
+            }
         }
         /// <summary>Forget the rolled variant so the next run of any stage rolls again.</summary>
         public static void RerollStageMap() => _mapRoll = default;

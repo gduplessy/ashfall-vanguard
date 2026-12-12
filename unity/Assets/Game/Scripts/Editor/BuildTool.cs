@@ -109,7 +109,7 @@ public static class BuildTool
         PlayerSettings.SplashScreen.showUnityLogo = false;
         PlayerSettings.gpuSkinning = true;
 
-        var icon = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Game/Resources/Art/app_icon.png");
+        var icon = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Game/Icons/app_icon.png");
         if (icon != null) PlayerSettings.SetIcons(NamedBuildTarget.Unknown, new[] { icon }, IconKind.Any);
 
         // Use the top quality level everywhere.
@@ -137,5 +137,13 @@ public static class BuildTool
         }
         QualitySettings.SetQualityLevel(QualitySettings.names.Length - 1, true);
         EditorUtility.SetDirty(urp);
+    }
+
+    [MenuItem("Ashfall/Reimport Art")]
+    public static void ReimportArt()
+    {
+        AssetDatabase.ImportAsset("Assets/Game/Resources/Art", ImportAssetOptions.ImportRecursive | ImportAssetOptions.ForceUpdate);
+        AssetDatabase.SaveAssets();
+        Debug.Log("[Ashfall] Reimported Assets/Game/Resources/Art");
     }
 }

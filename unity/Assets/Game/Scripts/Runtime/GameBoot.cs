@@ -116,8 +116,8 @@ namespace Ashfall
             return _screen;
         }
 
-        public void ShowMenu() => NewScreen<MenuScreen>();
-        public void ShowMap() { Art.RerollStageMap(); NewScreen<MapScreen>(); }
+        public void ShowMenu() { NewScreen<MenuScreen>(); Art.UnloadStageMap(); }
+        public void ShowMap() { Art.RerollStageMap(); NewScreen<MapScreen>(); Art.UnloadStageMap(); }
         public void ShowFormation(int level) { NewScreen<FormationScreen>().GetComponent<FormationScreen>().Init(level); }
         public void ShowEndlessFormation() { NewScreen<FormationScreen>().GetComponent<FormationScreen>().InitEndless(); }
         public void ShowBattle(int level)

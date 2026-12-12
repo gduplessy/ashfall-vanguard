@@ -67,21 +67,26 @@ namespace Ashfall
         static float Env(float t, float a, float d) => t < a ? t / a : Mathf.Exp(-(t - a) / d * 3f);
         static float Gate(float t, float a, float b) => t >= a && t < b ? 1 : 0;
 
-        static AudioClip Make(float len, Gen g)
+        static float[] MakeSamples(float len, Gen g)
         {
             int n = (int)(len * Rate);
             var data = new float[n];
             _lp = 0;
             for (int i = 0; i < n; i++) data[i] = Mathf.Clamp(g(i / (float)Rate, rr => (float)(rr.NextDouble() * 2 - 1)), -1, 1);
-            var c = AudioClip.Create("sfx", n, 1, Rate, false);
+            return data;
+        }
+
+        static AudioClip Make(float len, Gen g)
+        {
+            var data = MakeSamples(len, g);
+            var c = AudioClip.Create("sfx", data.Length, 1, Rate, false);
             c.SetData(data, 0);
             return c;
         }
 
         static AudioClip MakeLoop(float len, Gen g)
         {
-            var c = Make(len, g);
-            var d = new float[c.samples]; c.GetData(d, 0);
+            var d = MakeSamples(len, g);
             int fade = Rate / 2;
             for (int i = 0; i < fade; i++) { float k = i / (float)fade; d[i] = d[i] * k + d[d.Length - fade + i] * (1 - k); }
             System.Array.Resize(ref d, d.Length - fade);
