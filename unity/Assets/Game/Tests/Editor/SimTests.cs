@@ -143,4 +143,14 @@ public class SimTests
         Assert.AreEqual(Db.TierMult(Db.MaxTier), Db.TierMult(Db.MaxTier + 10), 0.0001f);
         Assert.Greater(Db.TierMult(Db.MaxTier), Db.TierMult(1));
     }
+
+    [Test]
+    public void CampaignUnlockHeroMilestones()
+    {
+        Assert.AreEqual("ilse", Campaign.Get(5).UnlockHeroId);
+        Assert.AreEqual("sable", Campaign.Get(10).UnlockHeroId);
+        Assert.AreEqual("ox", Campaign.Get(15).UnlockHeroId);
+        Assert.IsNull(Campaign.Get(1).UnlockHeroId);
+        Assert.IsNull(Campaign.Get(20).UnlockHeroId);
+    }
 }

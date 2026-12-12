@@ -75,11 +75,10 @@ namespace Ashfall
         SpriteRenderer _dragRing;
 
         // HUD
-        readonly List<Card> _cards = new List<Card>();
+        HeroUltBar _ultBar;
         AirstrikeButton _strike; bool _striking; ComboCounter _combo;
-        class Card { public HeroDef Hero; public float Energy; public Image Fill, Glow, Portrait, Charge; public RectTransform Ribbon; }
-        Image _bossBar, _bossBarLag, _flash; TextMeshProUGUI _banner, _bossHpTxt, _buffTxt;
-        int _bannerGen;
+        Image _bossBar, _bossBarLag, _flash; TextMeshProUGUI _bossHpTxt, _buffTxt;
+        BattleBanner _banner;
 
         // ================================================================ setup
         public void Init(int level)
@@ -263,7 +262,7 @@ namespace Ashfall
                     for (int i = 0; i < touches.Count; i++)
                     {
                         var t = touches[i];
-                        if (t.phase == TouchPhase.Began && !IsOverUi(t.screenPosition))
+                        if (t.phase == TouchPhase.Began && !UiInput.IsOverUi(t.screenPosition))
                         {
                             _dragFingerId = t.touchId;
                             BeginPress(cam.ScreenToWorldPoint(t.screenPosition));
@@ -302,7 +301,7 @@ namespace Ashfall
             if (mouse == null) return;
             Vector2 sp = mouse.position.ReadValue();
             Vector2 mwp = cam.ScreenToWorldPoint(sp);
-            if (mouse.leftButton.wasPressedThisFrame && !IsOverUi(sp)) BeginPress(mwp);
+            if (mouse.leftButton.wasPressedThisFrame && !UiInput.IsOverUi(sp)) BeginPress(mwp);
             if (mouse.leftButton.isPressed) HoldPress(mwp);
             if (mouse.leftButton.wasReleasedThisFrame) { CompletePress(mwp); CancelDrag(); }
             else if (!mouse.leftButton.isPressed && (_drag != null || _pendingTap)) CancelDrag();
@@ -366,16 +365,6 @@ namespace Ashfall
                 _dragDots[i].color = col * 0.8f;
             }
             if (on) { _dragRing.transform.position = to; _dragRing.color = col; }
-        }
-
-        static readonly List<RaycastResult> _hits = new List<RaycastResult>();
-        static bool IsOverUi(Vector2 pos)
-        {
-            if (EventSystem.current == null) return false;
-            var ed = new PointerEventData(EventSystem.current) { position = pos };
-            _hits.Clear();
-            EventSystem.current.RaycastAll(ed, _hits);
-            return _hits.Any(h => h.gameObject.GetComponentInParent<Selectable>() != null);
         }
 
         // ---------------------------------------------------------------- squads
@@ -748,7 +737,7 @@ namespace Ashfall
             ClearFocus(e);
             if (by != null) by.Kills++;
             float mult = _combo != null ? _combo.Kill() : 1f;
-            foreach (var c in _cards) c.Energy = Mathf.Min(100, c.Energy + (e.Kind == "brute" ? 8 : 3) * mult);
+            _ultBar?.AddEnergy((e.Kind == "brute" ? 8 : 3) * mult);
             if (!_striking && _strike != null) _strike.AddKill((e.Kind == "brute" ? 8f : 3.5f) * mult);
             if (!e.Boss) _killsByKind[e.Kind] = (_killsByKind.TryGetValue(e.Kind, out int kc) ? kc : 0) + 1;
             Vector2 pos = e.Pos, center = e.Center;
@@ -1052,7 +1041,7 @@ namespace Ashfall
                 case "damage": _dmgMult *= 1.25f; break;
                 case "rate": _rateMult *= 1.25f; break;
                 case "armor": _armorAdd = Mathf.Min(0.45f, _armorAdd + 0.12f); break;
-                case "energy": foreach (var k in _cards) k.Energy = Mathf.Min(100, k.Energy + 50); break;
+                case "energy": _ultBar?.AddEnergy(50); break;
                 case "weapon":
                     var tq = by ?? _squads.Where(q => !q.Dead).OrderByDescending(q => q.Dps).FirstOrDefault();
                     if (tq != null) { tq.Dps *= 1.4f; txt = $"{tq.Def.Name.ToUpperInvariant()} WEAPONS UP"; }
@@ -1074,13 +1063,6 @@ namespace Ashfall
         }
 
         // ---------------------------------------------------------------- ultimates
-        void UseUlt(Card c)
-        {
-            if (c.Energy < 100 || _over) return;
-            c.Energy = 0;
-            StartCoroutine(Ult(c.Hero));
-        }
-
         IEnumerator Ult(HeroDef h)
         {
             Sfx.I.Play("ult", 0.9f, 0);
@@ -1205,8 +1187,8 @@ namespace Ashfall
             var botShade = UI.Img(full, Art.Gradient, new Color(0, 0, 0, 0.85f), "botShade"); botShade.type = Image.Type.Simple; botShade.rectTransform.HStretch(0, 480); botShade.rectTransform.localScale = new Vector3(1, -1, 1);
 
             // Boss bar
-            var bp = UI.Panel(root, new Color(0.12f, 0.02f, 0.02f, 0.9f), true); bp.rectTransform.HStretch(1, 120, -20, 24);
-            bp.transform.Find("border").GetComponent<Image>().color = new Color(1f, 0.3f, 0.25f, 0.5f);
+            var bp = UI.Panel(root, new Color(0.12f, 0.02f, 0.02f, 0.9f), out var bpBorder); bp.rectTransform.HStretch(1, 120, -20, 24);
+            bpBorder.color = new Color(1f, 0.3f, 0.25f, 0.5f);
             var por = UI.Img(bp.transform, Art.Circle, new Color(0.3f, 0.04f, 0.03f), "por"); por.rectTransform.At(0, 0.5f, 96, 96, 12, 0);
             UI.Pic(por.transform, Art.Get(_bossId), "boss").rectTransform.Fill(6, 4, 6, 4);
             UI.Label(bp.transform, $"Zone {_level.Level} · Boss", new Color(1f, 0.55f, 0.5f)).rectTransform.At(0, 1, 500, 24, 124, -14);
@@ -1224,28 +1206,7 @@ namespace Ashfall
 
             // Hero cards
             var heroes = _squads.Where(q => q.Hero != null).Select(q => q.Hero).ToList();
-            var row = UI.Rect(root, "cards").HStretch(0, 270, 20, 20);
-            for (int i = 0; i < heroes.Count; i++)
-            {
-                float w = 236, x = (i - (heroes.Count - 1) / 2f) * (w + 20);
-                var f = UI.Panel(row, new Color(0.05f, 0.06f, 0.07f, 0.92f), true); f.rectTransform.At(0.5f, 0, w, 270, x, 0);
-                var card = new Card { Hero = heroes[i], Energy = 25 };
-                card.Glow = UI.Img(f.transform, Art.RoundedBorder, Art.Orange, "glow"); card.Glow.rectTransform.Fill(-6, -6, -6, -6); card.Glow.gameObject.AddComponent<Pulse>().Amount = 0.04f;
-                var mask = UI.Img(f.transform, Art.Rounded, Color.white, "mask"); mask.rectTransform.At(0.5f, 1, w - 16, 196, 0, -8);
-                mask.gameObject.AddComponent<Mask>().showMaskGraphic = false;
-                card.Portrait = UI.Pic(mask.transform, Art.Get(Art.HeroSprite(heroes[i].Id)), "por"); card.Portrait.preserveAspect = false; card.Portrait.rectTransform.Fill();
-                card.Charge = UI.Img(mask.transform, Art.White, new Color(1f, 0.56f, 0.16f, 0.28f), "charge"); card.Charge.type = Image.Type.Filled; card.Charge.fillMethod = Image.FillMethod.Vertical; card.Charge.rectTransform.Fill();
-                var ebg = UI.Img(f.transform, Art.Rounded, new Color(0, 0, 0, 0.8f), "ebg"); ebg.rectTransform.At(0.5f, 0, w - 16, 12, 0, 50);
-                card.Fill = UI.Img(ebg.transform, Art.White, Art.Orange, "e"); card.Fill.type = Image.Type.Filled; card.Fill.fillMethod = Image.FillMethod.Horizontal; card.Fill.rectTransform.Fill(2, 2, 2, 2);
-                var un = UI.Txt(f.transform, heroes[i].UltName.ToUpperInvariant(), 21, Color.white, TextAlignmentOptions.Center, true); un.rectTransform.At(0.5f, 0, w - 12, 30, 0, 12);
-                un.textWrappingMode = TextWrappingModes.NoWrap; un.enableAutoSizing = true; un.fontSizeMin = 14; un.fontSizeMax = 21; un.characterSpacing = 3;
-                var rib = UI.Img(f.transform, Art.Rounded, Art.Orange, "ribbon"); rib.rectTransform.At(0.5f, 1, 130, 44, 0, 18);
-                card.Ribbon = rib.rectTransform;
-                var st = UI.Txt(rib.transform, "TAP!", 26, new Color(0.08f, 0.05f, 0.02f), TextAlignmentOptions.Center, true); st.rectTransform.Fill(); st.characterSpacing = 6;
-                var cc = card;
-                UI.Clickable(f, () => UseUlt(cc));
-                _cards.Add(card);
-            }
+            _ultBar = new HeroUltBar(root, heroes, 25f, h => StartCoroutine(Ult(h)));
 
             _strike = new AirstrikeButton(root, 100, 28, () => StartCoroutine(AirstrikeRoutine())); // boss fights open with one ready
             _combo = new ComboCounter(root, 3.2f); // adds trickle in, so the arena chain window is looser
@@ -1255,8 +1216,7 @@ namespace Ashfall
             hint.gameObject.AddComponent<FadeOut>().Delay = 6f;
 
             _flash = UI.Img(full, Art.White, new Color(1, 1, 1, 0), "flash"); _flash.type = Image.Type.Simple; _flash.rectTransform.Fill();
-            _banner = UI.Title(full, "", 110, Art.Orange); _banner.rectTransform.HStretch(0.58f, 200);
-            _banner.fontStyle = FontStyles.Bold | FontStyles.Italic; _banner.gameObject.SetActive(false);
+            _banner = new BattleBanner(full, 110f);
         }
 
         void UpdateHud(float dt)
@@ -1276,33 +1236,9 @@ namespace Ashfall
             _flash.color = new Color(1, 1, 1, Mathf.Max(0, _flash.color.a - dt * 2.5f));
             _strike?.Tick(dt, _over);
             _combo?.Tick(dt, _over);
-            foreach (var c in _cards)
-            {
-                if (!_over) c.Energy = Mathf.Min(100, c.Energy + dt * 3.2f); // trickle so ults come up in long fights
-                c.Fill.fillAmount = Mathf.Lerp(c.Fill.fillAmount, c.Energy / 100f, dt * 10);
-                bool ready = c.Energy >= 100 && !_over;
-                c.Glow.enabled = ready;
-                c.Charge.fillAmount = ready ? 0 : c.Fill.fillAmount;
-                c.Portrait.color = ready ? Color.white : new Color(0.45f, 0.45f, 0.48f);
-                c.Ribbon.gameObject.SetActive(ready);
-            }
+            _ultBar?.Tick(dt, _over, 3.2f, SaveData.Current != null && SaveData.Current.autoUlts);
         }
 
-        IEnumerator Banner(string text, Color c, float time)
-        {
-            int myGen = ++_bannerGen;
-            _banner.gameObject.SetActive(true);
-            _banner.text = text; _banner.color = c;
-            float t = 0;
-            while (t < time && _bannerGen == myGen)
-            {
-                t += Time.deltaTime;
-                float k = t / time;
-                _banner.rectTransform.localScale = Vector3.one * (k < 0.15f ? Mathf.Lerp(2f, 1f, k / 0.15f) : 1f + (k - 0.15f) * 0.05f);
-                _banner.alpha = k < 0.1f ? k / 0.1f : k > 0.85f ? (1 - k) / 0.15f : 1;
-                yield return null;
-            }
-            if (_bannerGen == myGen) _banner.gameObject.SetActive(false);
-        }
+        IEnumerator Banner(string text, Color c, float time) => _banner.Show(text, c, time);
     }
 }

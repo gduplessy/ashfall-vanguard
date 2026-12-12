@@ -1,48 +1,39 @@
-# Ashfall Vanguard — Combat Design (v1)
+# Ashfall Vanguard — Game Design
 
-Original post-apocalyptic auto-battler. Genre mechanics only (formation → march → round-based auto-resolve → report). No names, characters, or art from any existing game.
+Original post-apocalyptic mobile action-shooter & squad tactics game for Android (portrait, 120 fps target). No names, characters, or art from any existing game.
 
-## Core loop (v1)
-1. Pick a PvE target on the Horde Map (levels 1–20; boss every 5th).
-2. Build a march in the Formation screen: 3 squads (2 front, 1 back), each = 1 hero + 1 troop type + count.
-3. Battle plays out as an animated auto-battle. Heroes charge energy; player taps hero portraits to fire ultimates (Auto toggle available).
-4. Battle report: kills, wounded, dead, per-squad damage, MVP.
-5. Rewards: troops recruited, hero XP. Wounded auto-heal before the next fight; dead are lost.
+## Core Loop
+1. **Horde Map**: Pick a PvE zone along the campaign route (every 5th zone is a Boss Arena) or enter Endless Horde Mode.
+2. **Prepare March (Formation)**: Assemble 3 squads (2 front, 1 back) by assigning heroes, troop types (Brawler / Marksman / War Rig), and squad counts against hostile intel.
+3. **Real-Time Combat**:
+   - **Lane Push (regular zones)**: Full 2D squad movement (up/down + left/right) up a scrolling highway. Auto-fire converges on threats/crates/barrels; break side-by-side **weapon choice crates** to climb 12 distinct weapons across 7 tiers; shoot & cross **math and special gates** (`+`, `-`, `x`, `FRENZY`, `SHIELD`); chain-detonate **Explosive Barrels** and **Bloaters**; build **Combo Overdrive** streaks (`25+` / `50+`); fire **Hero Ultimates** and **Airstrikes**; defeat the **Horde Alpha**.
+   - **Boss Arena (every 5th zone)**: Direct real-time 2D squad control — drag squads to dodge telegraphed slams, charges, screams, quakes, frost barrages, burrows, and laser sweeps; drag onto targets to focus-fire; open supply drops mid-fight.
+4. **Battle Report & Meta Progression**: Review survivors, wounded, permanent dead, kills by monster archetype, and MVP. Earn troops, hero XP, and Scrap for permanent Armory upgrades. Wounded troops heal between battles.
 
-## Troops
-| Type | Role | Beats (x1.25 dmg) | Row |
+## Troops & Counter Triangle
+| Type | Class | Beats (+25% dmg) | Role |
 |---|---|---|---|
-| Brawler | melee shock | Marksman | front |
-| Marksman | ranged | Rig | back preferred |
-| Rig | armored vehicle | Brawler | front |
+| Brawler | Melee | Ranged | High-armor frontliner |
+| Marksman | Ranged | Heavy | Long-range high-DPS gunner |
+| War Rig | Heavy | Melee | Armored splash artillery |
 
-Tiers T1–T5. Stats per unit (T1 base, ×1.35 per tier): ATK, DEF, HP, LETH.
+## Arsenal (12 Weapons across 7 Tiers)
+- **T0**: Pistol
+- **T1**: Rifle / Trench Shotgun (5-pellet cone + knockback)
+- **T2**: SMG / Rail Carbine (high-velocity 4-pierce slug)
+- **T3**: Machine Gun (1-pierce) / Grenade Launcher (arcing splash clusters)
+- **T4**: Rocket Launcher (heavy splash) / Arc Coil (3-target chain lightning)
+- **T5**: Flamethrower (wide close cone) / Rotary Minigun (spin-up up to 1.8x ROF)
+- **T6 (Apex)**: Plasma Beam (continuous piercing column)
 
-| Type | ATK | DEF | HP | LETH |
-|---|---|---|---|---|
-| Brawler | 10 | 12 | 30 | 2 |
-| Marksman | 14 | 6 | 20 | 4 |
-| Rig | 12 | 16 | 45 | 3 |
+## Horde & Bosses
+- **8 Monster Archetypes**: Shambler, Sprinter (zigzag flanker), Spitter (acid lob), Bloater (chain-explodes on death), Brute, Riot Walker (frontal armor vs non-pierce/non-splash), Howler (summons Shamblers), Stalker (telegraphed 2D leap) + mid-run **Mutated Elites** and **Explosive Fuel Barrels**.
+- **Bosses**: Bloat Matriarch, Ironhide, The Choir, Leviathan (plus Sectors 5–8 bosses in Plan 022).
 
-## Zombies (PvE)
-- Shambler (melee swarm), Spitter (ranged), Brute (heavy). Same counter triangle as Brawler/Marksman/Rig.
-- Bosses (L5/10/15/20): Bloat Matriarch, Ironhide, The Choir, Leviathan — each a single huge-HP unit with a telegraphed special.
+## Presentation & Target Hardware
+- Unity 6 URP 2D, 3D-like sculpted painterly sprites + top-down scrolling roads & open boss arenas.
+- Post-processing: Bloom, ACES Tonemapping, Color Grading (teal shadows / sodium-orange highlights), Vignette.
+- Target: Pixel 11 Pro at 120 fps, Vulkan, native resolution, MSAA off (2D), unlit sprites with additive glow lighting (Tensor G5/PowerVR workaround) and LDR color grading.
 
-## Resolution (per round, simultaneous, max 30 rounds)
-- Targeting: front squads are hit first; back row is hit only when front row is empty (Spitter/Marksman-type ranged attackers can hit back row at 50% weight).
-- `dmg = alive × ATK × counter × buffs × (ATK / (ATK + targetDEF)) × fatigue`, fatigue = `1 − 0.01·round`.
-- `losses = dmg / targetHP`. Of losses, `deadShare = clamp(0.2 + LETH/(LETH+targetDEF)·0.5, 0.2, 0.7)`; rest are wounded. Zombies have no wounded.
-- Battle ends when one side has 0 alive or round 30 (defender wins ties).
-- Deterministic given a seed (±5% per-round variance from seeded RNG) → testable and replayable.
-
-## Heroes
-- Each hero: passive (applies to own squad) + ultimate (energy 0–100; +20/round, +5 per hit taken).
-- v1 roster (6): Vex "Rust" Marlow (Brawler, Warcry: +40% ATK 3 rounds), Juno Kade (Marksman, Overwatch: 3× volley now), Brick Halvorsen (Rig, Ram: stun target 1 round + dmg), Dr. Ilse Varga (any, Triage: revive 30% of this battle's wounded), Sable (Marksman, Incendiary: DoT 3 rounds), Ox (Brawler, Bulwark: −50% dmg taken 2 rounds).
-- Ultimates apply at the start of the next round.
-
-## Presentation
-- Unity 6 URP 2D, isometric 2.5D battlefield, HD Codex-generated sprites.
-- Each squad = cluster of 6–14 representative sprites, thinned as troop count drops.
-- Procedural animation (idle bob, advance, attack lunge/recoil, hit flash, death fade) + VFX (muzzle flash, tracers, blood, explosions, floating numbers, camera shake, hit-stop on ults).
-- Post: bloom, color grading (teal shadows / sodium-orange highlights), vignette. 2D lights.
-- Target: Pixel 11 Pro at 120 fps, Vulkan, native resolution, MSAA off (2D), max quality tier.
+## History (v1)
+v1 prototyped a turn-based round auto-battler (`BattleScreen` / `SquadView` / `BattleSim`). Live gameplay replaced it with real-time `LaneScreen` and `ArenaScreen` while keeping `Ashfall.Sim` pure C# for campaign, progression, and combat tuning.

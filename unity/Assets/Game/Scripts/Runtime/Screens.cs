@@ -209,7 +209,7 @@ namespace Ashfall
                 EnemyCard(p.transform, def.Enemy[i], i, def.Enemy.Count, -220);
 
             UI.Txt(p.transform, "REWARDS (FIRST CLEAR)", 28, Art.Orange, TextAlignmentOptions.Left, true).rectTransform.HStretch(1, 40, -640, 50);
-            string unlock = def.Level == 5 ? "ilse" : def.Level == 10 ? "sable" : def.Level == 15 ? "ox" : null;
+            string unlock = def.UnlockHeroId;
             string rw = $"+{def.RewardTroops} of each troop     +{def.RewardHeroXp} hero XP" + (def.RewardTier > SaveData.Current.tier ? $"\nTroop promotion to <color=#ffb070>Tier {def.RewardTier}</color>" : "")
                 + (unlock != null && !SaveData.Current.Has(unlock) ? $"\nNew hero: <color=#ffb070>{Db.Heroes[unlock].Name}</color>" : "");
             UI.Txt(p.transform, rw, 32, Color.white, TextAlignmentOptions.TopLeft).rectTransform.HStretch(1, 140, -690, 50);
@@ -263,8 +263,8 @@ namespace Ashfall
             {
                 var e = _level.Enemy[i]; var u = Db.Units[e.UnitId];
                 float gap = 16, w = (1032 - gap * (n - 1)) / n, x = -516 + w / 2 + i * (w + gap);
-                var c = UI.Panel(enemyRow, new Color(0.16f, 0.05f, 0.04f, 0.92f), true); c.rectTransform.At(0.5f, 1, w, 150, x, 0);
-                c.transform.Find("border").GetComponent<Image>().color = new Color(1f, 0.35f, 0.3f, 0.35f);
+                var c = UI.Panel(enemyRow, new Color(0.16f, 0.05f, 0.04f, 0.92f), out var cBorder); c.rectTransform.At(0.5f, 1, w, 150, x, 0);
+                cBorder.color = new Color(1f, 0.35f, 0.3f, 0.35f);
                 UI.Pic(c.transform, Art.Get(Art.UnitSprite(e.UnitId)), "pic").rectTransform.At(0, 0.5f, 104, 136, 8, 0);
                 var nm = UI.Txt(c.transform, u.Name.ToUpperInvariant(), 22, Color.white, TextAlignmentOptions.Left, true); nm.rectTransform.At(0, 1, w - 124, 28, 116, -14); nm.textWrappingMode = TextWrappingModes.NoWrap; nm.enableAutoSizing = true; nm.fontSizeMin = 14; nm.fontSizeMax = 22;
                 UI.Txt(c.transform, u.IsBoss ? "BOSS" : UI.Num(e.Count), 38, UI.Bad, TextAlignmentOptions.Left, true).rectTransform.At(0, 1, w - 124, 44, 116, -44);
@@ -329,11 +329,11 @@ namespace Ashfall
             var card = UI.Panel(root, Art.Panel, true);
             card.rectTransform.HStretch(1, 430, y, 24);
             UI.Label(card.transform, SaveData.SlotNames[idx], Art.Orange).rectTransform.At(0, 1, 300, 28, 28, -20);
-            var matchup = UI.Pill(card.transform, UI.Good, out var matchBg, 19);
+            var matchup = UI.Pill(card.transform, UI.Good, out var matchBg, out var matchBorder, 19);
             matchBg.rectTransform.At(1, 1, 420, 36, -24, -16);
 
             // Hero (tap to cycle)
-            var heroFrame = UI.Panel(card.transform, UI.Chip, true); heroFrame.rectTransform.At(0, 1, 236, 352, 24, -60);
+            var heroFrame = UI.Panel(card.transform, UI.Chip, out var heroBorder); heroFrame.rectTransform.At(0, 1, 236, 352, 24, -60);
             var heroPic = UI.Pic(heroFrame.transform, null, "hero"); heroPic.preserveAspect = false; heroPic.rectTransform.At(0.5f, 1, 220, 250, 0, -8);
             var heroEmpty = UI.Txt(heroFrame.transform, "+\n<size=40%>ASSIGN\nHERO</size>", 72, new Color(1, 1, 1, 0.35f), TextAlignmentOptions.Center, true); heroEmpty.rectTransform.At(0.5f, 1, 220, 250, 0, -8);
             var heroName = UI.Txt(heroFrame.transform, "", 24, Color.white, TextAlignmentOptions.Center, true); heroName.rectTransform.At(0.5f, 0, 224, 32, 0, 48);
@@ -352,20 +352,20 @@ namespace Ashfall
             // Troop type
             const float colX = 280, colW = 1032 - 280 - 24;
             UI.Label(card.transform, "Troop type").rectTransform.At(0, 1, 300, 26, colX, -64);
-            var types = new Dictionary<string, (Image bg, Image check)>();
+            var types = new Dictionary<string, (Image bg, Image border, Image check)>();
             float chipW = (colW - 2 * 14) / 3;
             for (int t = 0; t < 3; t++)
             {
                 string unit = Db.PlayerUnits[t];
                 var u = Db.Units[unit];
-                var b = UI.Panel(card.transform, UI.Chip, true);
+                var b = UI.Panel(card.transform, UI.Chip, out var bBorder);
                 b.rectTransform.At(0, 1, chipW, 156, colX + t * (chipW + 14), -96);
                 UI.Pic(b.transform, Art.Get(Art.UnitSprite(unit)), "pic").rectTransform.Fill(16, 40, 16, 8);
                 var nm = UI.Txt(b.transform, u.Name.ToUpperInvariant(), 20, Art.ClassColor(u.Class), TextAlignmentOptions.Center, true); nm.rectTransform.At(0.5f, 0, chipW - 8, 28, 0, 8);
                 nm.textWrappingMode = TextWrappingModes.NoWrap; nm.characterSpacing = 3;
                 var chk = UI.Img(b.transform, Art.Circle, Art.Orange, "check"); chk.rectTransform.At(1, 1, 30, 30, -8, -8);
                 var dot = UI.Img(chk.transform, Art.Circle, new Color(0.08f, 0.05f, 0.02f), "dot"); dot.rectTransform.Fill(9, 9, 9, 9);
-                types[unit] = (b, chk);
+                types[unit] = (b, bBorder, chk);
                 UI.Clickable(b, () =>
                 {
                     s.slots[idx].unitId = unit;
@@ -399,12 +399,12 @@ namespace Ashfall
                 heroName.text = hasHero ? Db.Heroes[sl.heroId].Name : "No hero";
                 heroName.color = hasHero ? Color.white : new Color(1, 1, 1, 0.4f);
                 heroSub.text = hasHero ? $"LV {s.HeroLevel(sl.heroId)} · {Db.Heroes[sl.heroId].UltName.ToUpperInvariant()}" : "TAP TO ASSIGN";
-                heroFrame.transform.Find("border").GetComponent<Image>().color = hasHero ? new Color(1f, 0.56f, 0.16f, 0.5f) : UI.Hairline;
+                heroBorder.color = hasHero ? new Color(1f, 0.56f, 0.16f, 0.5f) : UI.Hairline;
                 foreach (var kv in types)
                 {
                     bool on = kv.Key == sl.unitId;
                     kv.Value.bg.color = on ? UI.Selected : UI.Chip;
-                    kv.Value.bg.transform.Find("border").GetComponent<Image>().color = on ? Art.Orange : UI.Hairline;
+                    kv.Value.border.color = on ? Art.Orange : UI.Hairline;
                     kv.Value.check.gameObject.SetActive(on);
                 }
                 int max = Mathf.Min(s.Capacity, s.Available(sl.unitId, idx));
@@ -422,7 +422,7 @@ namespace Ashfall
                 else { mc = new Color(0.6f, 0.63f, 0.66f); mt = "NEUTRAL MATCHUP"; }
                 matchup.text = mt; matchup.color = mc;
                 matchBg.color = new Color(mc.r, mc.g, mc.b, 0.16f);
-                matchBg.transform.Find("border").GetComponent<Image>().color = new Color(mc.r, mc.g, mc.b, 0.55f);
+                matchBorder.color = new Color(mc.r, mc.g, mc.b, 0.55f);
                 matchBg.rectTransform.sizeDelta = new Vector2(Mathf.Min(560, matchup.GetPreferredValues(mt).x + 36), 36);
             });
         }

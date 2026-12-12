@@ -20,7 +20,7 @@ for (int L=1; L<=Campaign.LevelCount; L++){
     Console.WriteLine($"L{L,2} {(lvl.IsBoss?"BOSS":"    ")} try{attempts} {(won?"WIN ":"LOSS")} rounds={r.Rounds,2} cap={cap} T{tier} pool={count["brawler"]}/{count["rig"]}/{count["marksman"]} player {surv}/{pAll} dead={dead} wnd={wounded} | enemy left {eLeft}/{eAll}");
     if(won){ cleared++; foreach(var u in Db.PlayerUnits) count[u]+=lvl.RewardTroops; tier=Math.Max(tier,lvl.RewardTier);
       foreach(var h in setups.Select(s=>s.HeroId)) xp[h]+=lvl.RewardHeroXp;
-      if(L==5){heroes.Add("ilse");xp["ilse"]=xp["vex"];} if(L==10){heroes.Add("sable");xp["sable"]=xp["vex"];} if(L==15){heroes.Add("ox");xp["ox"]=xp["vex"];}
+      if(lvl.UnlockHeroId!=null && !heroes.Contains(lvl.UnlockHeroId)){heroes.Add(lvl.UnlockHeroId);xp[lvl.UnlockHeroId]=xp.Values.Max();}
     } else foreach(var u in Db.PlayerUnits) count[u]+=lvl.RewardTroops/3;
   }
   if(!won){Console.WriteLine("STUCK"); return 1;}

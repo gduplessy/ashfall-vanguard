@@ -14,6 +14,7 @@ namespace Ashfall.Sim
         public int RewardTroops;
         public int RewardTier;
         public int RewardHeroXp;
+        public string UnlockHeroId;
     }
 
     /// <summary>Deterministic PvE level generator for the Horde Map.</summary>
@@ -45,6 +46,7 @@ namespace Ashfall.Sim
                 RewardTroops = 250 + level * 90,
                 RewardTier = Math.Min(Db.MaxTier, 1 + level / 4),
                 RewardHeroXp = 60 + level * 25,
+                UnlockHeroId = level == 5 ? "ilse" : level == 10 ? "sable" : level == 15 ? "ox" : null,
             };
             float statMult = 1f + 0.085f * (level - 1);
             int baseCount = (int)(470 * Math.Pow(1.13, level - 1));

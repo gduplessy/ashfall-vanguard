@@ -27,7 +27,7 @@ Execute in the order below unless dependencies say otherwise. Each executor: rea
 | [020](020-more-guns-and-synergies.md) | **Double the Arsenal** — 12 distinct weapons, choice crates, special gates & Combo Overdrive | P1 | M | direction | 004, 013 | DONE |
 | [021](021-more-monsters-and-hazards.md) | **Double the Horde** — 5 new monster archetypes, Mutated Elites & Explosive Road Barrels | P1 | M | direction | 003, 004, 013 | DONE |
 | [014](014-mobile-multitouch-and-responsive-layout.md) | Fix mobile two-thumb multi-touch, stuck Arena drags, responsive 16:9/18:9 layouts & dynamic `SafeArea` | P1 | M | bug | 013 | DONE |
-| [016](016-retire-dead-autobattler-and-refactor-screens.md) | Retire dead auto-battler code, sync docs & `AGENTS.md`, and extract shared combat widgets | P2 | L | tech-debt | 002, 009, 013, 014 | TODO |
+| [016](016-retire-dead-autobattler-and-refactor-screens.md) | Retire dead auto-battler code, sync docs & `AGENTS.md`, and extract shared combat widgets | P2 | L | tech-debt | 002, 009, 013, 014 | DONE |
 | [022](022-more-maps-biomes-and-endless-mode.md) | **Double the World** — 40 campaign zones (4 new sectors, 4 new bosses, 2 new heroes) + **Endless Horde Mode** | P1 | L | direction | 002, 016, 021 | TODO |
 | [023](023-more-juice-upgrades-and-gamefeel.md) | **More Juice & Meta Loop** — Spendable Scrap Armory upgrades, Hit-Stop, Crits & Boss 50% Enrage phase | P1 | M | direction | 002, 016, 020 | TODO |
 | [017](017-direction-formation-tactics-and-passives.md) | Honor Formation troop classes, counters & hero passives/affinity in live combat | P2 | L | direction | 016 | TODO |

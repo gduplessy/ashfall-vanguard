@@ -4,17 +4,6 @@ using System.Linq;
 
 namespace Ashfall.Sim
 {
-    public sealed class SquadSetup
-    {
-        public string UnitId;
-        public int Tier = 1;
-        public int Count;
-        public Row Row;
-        public string HeroId;     // optional
-        public int HeroLevel = 1;
-        public float StatMult = 1f; // enemy level scaling
-    }
-
     public sealed class Buff
     {
         public string Kind;   // "atk", "dmgTaken", "dot", "stun"
@@ -67,6 +56,7 @@ namespace Ashfall.Sim
         public override string ToString() => $"{Type} {Source}->{Target} dmg={Damage:F0} loss={Losses:F1}";
     }
 
+    [Obsolete("Retired v1 auto-battler; replaced by LaneScreen/ArenaScreen. Removed in Plan 018.")]
     public sealed class BattleSim
     {
         public const int MaxRounds = 30;
@@ -336,18 +326,5 @@ namespace Ashfall.Sim
                 });
             return r;
         }
-    }
-
-    public sealed class SquadResult
-    {
-        public int SquadId; public Side Side; public string UnitId; public int Tier; public string HeroId;
-        public int Initial, Survivors, Wounded, Dead, Kills; public float DamageDealt;
-    }
-
-    public sealed class BattleResult
-    {
-        public Side Winner; public int Rounds;
-        public readonly List<SquadResult> Squads = new List<SquadResult>();
-        public SquadResult Mvp => Squads.Where(s => s.Side == Side.Player).OrderByDescending(s => s.DamageDealt).FirstOrDefault();
     }
 }

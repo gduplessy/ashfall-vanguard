@@ -174,7 +174,7 @@ namespace Ashfall.Sim
                 {
                     cleared = level.Level;
                     if (level.RewardTier > tier) { tier = level.RewardTier; notes.Add($"Troops promoted to Tier {tier}"); }
-                    string unlock = level.Level == 5 ? "ilse" : level.Level == 10 ? "sable" : level.Level == 15 ? "ox" : null;
+                    string unlock = level.UnlockHeroId;
                     if (unlock != null && !Has(unlock))
                     {
                         int maxXp = heroes.Count > 0 ? heroes.Max(h => h.xp) : 0;

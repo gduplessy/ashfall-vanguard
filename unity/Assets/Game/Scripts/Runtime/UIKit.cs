@@ -53,13 +53,27 @@ namespace Ashfall
 
         public static Image Panel(Transform parent, Color c, bool border = false)
         {
+            if (border) return Panel(parent, c, out _);
+            return Img(parent, Art.Rounded, c, "panel");
+        }
+
+        public static Image Panel(Transform parent, Color c, out Image border)
+        {
             var img = Img(parent, Art.Rounded, c, "panel");
-            if (border)
-            {
-                var b = Img(img.transform, Art.RoundedBorder, new Color(1, 1, 1, 0.12f), "border");
-                b.rectTransform.Fill();
-            }
+            border = Img(img.transform, Art.RoundedBorder, new Color(1, 1, 1, 0.12f), "border");
+            border.rectTransform.Fill();
             return img;
+        }
+
+        public static TextMeshProUGUI Pill(Transform parent, Color c, out Image bg, out Image border, float size = 20)
+        {
+            bg = Img(parent, Art.Rounded, new Color(c.r, c.g, c.b, 0.16f), "pill");
+            border = Img(bg.transform, Art.RoundedBorder, new Color(c.r, c.g, c.b, 0.55f), "border");
+            border.rectTransform.Fill();
+            var t = Txt(bg.transform, "", size, c, TextAlignmentOptions.Center, true);
+            t.characterSpacing = 4; t.textWrappingMode = TextWrappingModes.NoWrap;
+            t.rectTransform.Fill(14, 0, 14, 0);
+            return t;
         }
 
         /// <summary>Preserve-aspect sprite image (portraits, unit sprites).</summary>
