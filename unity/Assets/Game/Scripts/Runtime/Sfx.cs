@@ -13,6 +13,12 @@ namespace Ashfall
         AudioSource _amb;
         int _next;
         readonly Dictionary<string, float> _lastPlay = new Dictionary<string, float>();
+        bool _muted;
+        public bool Muted
+        {
+            get => _muted;
+            set { _muted = value; if (_amb) _amb.mute = value; }
+        }
 
         void Awake()
         {
@@ -38,13 +44,14 @@ namespace Ashfall
             _clips["amb"] = MakeLoop(6f, (t, n) => Lp(n(r), 0.015f) * 0.5f + Sine(t, 40) * 0.05f);
 
             _amb = gameObject.AddComponent<AudioSource>();
-            _amb.clip = _clips["amb"]; _amb.loop = true; _amb.volume = 0.0f; _amb.Play();
+            _amb.clip = _clips["amb"]; _amb.loop = true; _amb.volume = 0.0f; _amb.mute = _muted; _amb.Play();
         }
 
         public void Ambience(float vol) => _amb.volume = vol;
 
         public void Play(string name, float vol = 1f, float pitchVar = 0.1f, float minGap = 0.03f)
         {
+            if (_muted) return;
             if (!_clips.TryGetValue(name, out var c)) return;
             if (_lastPlay.TryGetValue(name, out var last) && Time.unscaledTime - last < minGap) return;
             _lastPlay[name] = Time.unscaledTime;

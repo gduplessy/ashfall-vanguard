@@ -136,6 +136,7 @@ namespace Ashfall
         HeroUltBar _ultBar;
         AirstrikeButton _strike; bool _striking; ComboCounter _combo;
         BattleBanner _banner;
+        CombatPauseOverlay _pause;
 
         public void Init(int level)
         {
@@ -180,8 +181,11 @@ namespace Ashfall
 
         void OnEnable() => EnhancedTouchSupport.Enable();
 
+        void OnApplicationPause(bool paused) { if (paused && !_over) _pause?.Open(); }
+
         void OnDestroy()
         {
+            _pause?.Dispose();
             if (_world) Destroy(_world.gameObject);
             if (GameBoot.I && GameBoot.I.IsActiveScreen(this))
             {
@@ -552,7 +556,7 @@ namespace Ashfall
             _bossEnraged = false;
             var z = SpawnZombie("brute", new Vector2(0, 14f));
             z.Boss = true;
-            z.MaxHp = z.Hp = 1400 * HpMult * (1 + _level.Level * 0.05f);
+            z.MaxHp = z.Hp = CombatTuning.LaneAlphaHp(_level.Level) * (_endless ? (HpMult / Mathf.Max(0.01f, Campaign.EnemyHpScale(_level.Level))) : 1f);
             z.Walk = 0.9f; z.Weight = 0; z.Radius = 1.6f; z.Height = 5f;
             z.T.localScale = Vector3.one * (5f / z.Sr.sprite.bounds.size.y);
             z.Sr.flipX = false;
@@ -1745,8 +1749,18 @@ namespace Ashfall
             }
             else
             {
-                notes = SaveData.Current.Apply(result, _level);
-                notes.Insert(0, $"Finished with {Mathf.CeilToInt(Mathf.Max(0, _soldiers))} soldiers (peak {Mathf.CeilToInt(_peak)}) · {_kills} kills · best combo x{(_combo?.Best ?? 0)} · {Weapons[_weapon].Name}");
+                if (won)
+                {
+                    float survive = Mathf.Clamp01(Mathf.Max(0, _soldiers) / Mathf.Max(1f, _startSoldiers));
+                    var (stars, newBest) = SaveData.Current.RecordZoneWin(_level.Level, Mathf.RoundToInt(_time), _combo?.Best ?? 0, survive, false);
+                    notes = SaveData.Current.Apply(result, _level);
+                    notes.Insert(0, (newBest ? "NEW BEST! " : "") + new string('★', stars) + $" · Finished with {Mathf.CeilToInt(Mathf.Max(0, _soldiers))} soldiers · {_kills} kills · {Weapons[_weapon].Name}");
+                }
+                else
+                {
+                    notes = SaveData.Current.Apply(result, _level);
+                    notes.Insert(0, $"Finished with {Mathf.CeilToInt(Mathf.Max(0, _soldiers))} soldiers (peak {Mathf.CeilToInt(_peak)}) · {_kills} kills · best combo x{(_combo?.Best ?? 0)} · {Weapons[_weapon].Name}");
+                }
             }
             GameBoot.I.ShowReport(result, _level, notes);
         }
@@ -1842,8 +1856,7 @@ namespace Ashfall
             hint.rectTransform.HStretch(0, 36, 300); hint.characterSpacing = 4;
             hint.gameObject.AddComponent<FadeOut>().Delay = 4f;
 
-            var skip = UI.Btn(root, "Retreat", () => { if (!_over) { _soldiers = 0; } }, UI.Style.Ghost, 20);
-            skip.GetComponent<RectTransform>().At(1, 1, 150, 56, -24, -126);
+            _pause = new CombatPauseOverlay(root, -126, () => _over, () => { if (!_over) _soldiers = 0; });
 
             _flash = UI.Img(full, Art.White, new Color(1, 1, 1, 0), "flash"); _flash.type = Image.Type.Simple; _flash.rectTransform.Fill();
             _banner = new BattleBanner(full, 130f);

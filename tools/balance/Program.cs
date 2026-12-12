@@ -1,28 +1,50 @@
-using System; using System.Collections.Generic; using System.Linq; using Ashfall.Sim;
-var count = new Dictionary<string,int>{{"brawler",800},{"marksman",800},{"rig",800}};
-var heroes = new List<string>{"vex","juno","brick"}; var xp = new Dictionary<string,int>{{"vex",0},{"juno",0},{"brick",0}};
-int cleared=0, tier=1;
-for (int L=1; L<=Campaign.LevelCount; L++){
-  bool won=false; int attempts=0;
-  while(!won && attempts<6){
-    attempts++;
-    var lvl=Campaign.Get(L); int cap=Campaign.SquadCapacity(cleared);
-    var plan=new[]{("brawler",Row.Front,new[]{"vex","ox"}),("rig",Row.Front,new[]{"brick","ilse"}),("marksman",Row.Back,new[]{"juno","sable"})};
-    var free=new List<string>(heroes);
-    var setups=new List<SquadSetup>();
-    foreach(var (u,row,prefs) in plan){ var h=prefs.FirstOrDefault(free.Contains) ?? free[0]; free.Remove(h);
-      setups.Add(new SquadSetup{UnitId=u,Tier=tier,Count=Math.Min(cap,count[u]),Row=row,HeroId=h,HeroLevel=Campaign.HeroLevelForXp(xp[h])}); }
-    var sim=new BattleSim(setups,lvl.Enemy,L*31+attempts){AutoPlayerUlts=true}; sim.RunToEnd(); var r=sim.Result();
-    won=r.Winner==Side.Player; int dead=0,wounded=0,surv=0;
-    foreach(var s in r.Squads.Where(s=>s.Side==Side.Player)){ count[s.UnitId]-=s.Dead; dead+=s.Dead; wounded+=s.Wounded; surv+=s.Survivors; }
-    var pAll=r.Squads.Where(s=>s.Side==Side.Player).Sum(s=>s.Initial);
-    var eLeft=r.Squads.Where(s=>s.Side==Side.Enemy).Sum(s=>s.Survivors); var eAll=r.Squads.Where(s=>s.Side==Side.Enemy).Sum(s=>s.Initial);
-    Console.WriteLine($"L{L,2} {(lvl.IsBoss?"BOSS":"    ")} try{attempts} {(won?"WIN ":"LOSS")} rounds={r.Rounds,2} cap={cap} T{tier} pool={count["brawler"]}/{count["rig"]}/{count["marksman"]} player {surv}/{pAll} dead={dead} wnd={wounded} | enemy left {eLeft}/{eAll}");
-    if(won){ cleared++; foreach(var u in Db.PlayerUnits) count[u]+=lvl.RewardTroops; tier=Math.Max(tier,lvl.RewardTier);
-      foreach(var h in setups.Select(s=>s.HeroId)) xp[h]+=lvl.RewardHeroXp;
-      if(lvl.UnlockHeroId!=null && !heroes.Contains(lvl.UnlockHeroId)){heroes.Add(lvl.UnlockHeroId);xp[lvl.UnlockHeroId]=xp.Values.Max();}
-    } else foreach(var u in Db.PlayerUnits) count[u]+=lvl.RewardTroops/3;
-  }
-  if(!won){Console.WriteLine("STUCK"); return 1;}
+using System;
+using System.Linq;
+using Ashfall.Sim;
+
+// Live real-time Lane / Arena campaign balance sweep using shared CombatTuning & ProgressionState.
+var state = ProgressionState.CreateNew();
+for (int L = 1; L <= Campaign.LevelCount; L++)
+{
+    var lvl = Campaign.Get(L);
+    // Spend earned scrap greedily on Firepower -> Gear -> Crit -> Deploy
+    int[] priority = { (int)ArmoryStat.Firepower, (int)ArmoryStat.LuckyCrit, (int)ArmoryStat.ReinforcedGear, (int)ArmoryStat.RapidDeployment };
+    foreach (int up in priority)
+        while (state.TryBuyUpgrade(up)) { }
+
+    // Fill all 3 slots up to capacity
+    for (int i = 0; i < 3; i++)
+        state.slots[i].count = Math.Min(state.Capacity, state.Available(state.slots[i].unitId, i));
+
+    var march = state.BuildMarch();
+    var armory = state.GetArmoryBonuses();
+    var laneStats = MarchModifiers.ForLane(march);
+    int totalTroops = march.Sum(m => m.Count);
+    int heroLvlSum = march.Where(m => m.HeroId != null).Sum(m => m.HeroLevel);
+
+    float bossHp = lvl.IsBoss ? CombatTuning.ArenaBossHp(L) : CombatTuning.LaneAlphaHp(L);
+    float dps = lvl.IsBoss
+        ? CombatTuning.EstimateArenaDps(march, armory.DamageMult * (1f + armory.CritChance))
+        : CombatTuning.EstimateLaneDps(totalTroops, state.tier, heroLvlSum, armory.DamageMult * (1f + armory.CritChance), laneStats.DamageMult, Math.Min(5, 2 + L / 5));
+
+    float killTime = bossHp / Math.Max(1f, dps);
+    bool winnable = killTime <= 180f;
+    Console.WriteLine($"L{L,2} {(lvl.IsBoss ? "ARENA" : "LANE ")} T{state.tier} cap={state.Capacity,4} troops={totalTroops,5} scrap={state.scrap,5} | dps={dps,7:F0} bossHp={bossHp,9:F0} ttk={killTime,5:F1}s");
+    if (!winnable)
+    {
+        Console.WriteLine($"UNWINNABLE at L{L}: ttk={killTime:F1}s");
+        return 1;
+    }
+
+    var res = new BattleResult { Winner = Side.Player, Rounds = (int)Math.Round(killTime + 25) };
+    int id = 0;
+    foreach (var m in march)
+    {
+        int dead = (int)Math.Round(m.Count * 0.04);
+        res.Squads.Add(new SquadResult { SquadId = id++, Side = Side.Player, UnitId = m.UnitId, Tier = m.Tier, HeroId = m.HeroId, Initial = m.Count, Survivors = m.Count - dead, Dead = dead });
+    }
+    res.Squads.Add(new SquadResult { SquadId = id++, Side = Side.Enemy, UnitId = "shambler", Initial = 60, Dead = 60 });
+    state.ApplyBattleResult(res, lvl);
 }
+Console.WriteLine($"ALL {Campaign.LevelCount} ZONES WINNABLE (Final T{state.tier}, Scrap {state.scrap}, Heroes {state.heroes.Count})");
 return 0;

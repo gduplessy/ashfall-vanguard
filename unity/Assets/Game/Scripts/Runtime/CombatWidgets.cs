@@ -162,4 +162,92 @@ namespace Ashfall
             }
         }
     }
+
+    /// <summary>Shared Pause / Mute / Auto-Ult / Confirmed Retreat overlay for LaneScreen and ArenaScreen.</summary>
+    public class CombatPauseOverlay
+    {
+        readonly Transform _root;
+        readonly Func<bool> _isOver;
+        readonly Action _onRetreat;
+        GameObject _modal;
+        bool _retreatArmed;
+        public bool IsOpen => _modal != null;
+
+        public CombatPauseOverlay(Transform root, float btnOffsetY, Func<bool> isOver, Action onRetreat)
+        {
+            _root = root;
+            _isOver = isOver;
+            _onRetreat = onRetreat;
+            var btn = UI.Btn(root, "||", Open, UI.Style.Ghost, 26);
+            btn.GetComponent<RectTransform>().At(1, 1, 96, 56, -24, btnOffsetY);
+        }
+
+        public void Open()
+        {
+            if (_modal != null || (_isOver != null && _isOver())) return;
+            Sfx.I?.Play("ui", 0.5f);
+            Time.timeScale = 0f;
+            _retreatArmed = false;
+            BuildModal();
+        }
+
+        void BuildModal()
+        {
+            if (_modal != null) UnityEngine.Object.Destroy(_modal);
+            var dim = UI.Img(_root, Art.White, new Color(0, 0, 0, 0.75f), "pauseModal");
+            dim.type = Image.Type.Simple; dim.rectTransform.Fill();
+            _modal = dim.gameObject;
+            var p = UI.Panel(dim.transform, Art.Panel, true);
+            p.rectTransform.At(0.5f, 0.5f, 760, 680, 0, 0);
+            p.raycastTarget = true;
+            p.gameObject.AddComponent<Button>().transition = Selectable.Transition.None;
+
+            UI.Title(p.transform, "PAUSED", 54, Color.white).rectTransform.HStretch(1, 68, -38, 30);
+
+            var resume = UI.Btn(p.transform, "Resume", Close, UI.Style.Primary, 44);
+            resume.GetComponent<RectTransform>().At(0.5f, 1, 560, 110, 0, -135);
+
+            var s = SaveData.Current;
+            bool muted = s != null && s.muted;
+            var muteBtn = UI.Btn(p.transform, muted ? "Sound: OFF" : "Sound: ON", () =>
+            {
+                if (s != null) { s.muted = !s.muted; s.Save(); if (Sfx.I) Sfx.I.Muted = s.muted; }
+                Sfx.I?.Play("ui", 0.5f);
+                BuildModal();
+            }, UI.Style.Secondary, 36);
+            muteBtn.GetComponent<RectTransform>().At(0.5f, 1, 560, 96, 0, -268);
+
+            bool autoU = s != null && s.autoUlts;
+            var autoBtn = UI.Btn(p.transform, autoU ? "Auto-Ults: ON" : "Auto-Ults: OFF", () =>
+            {
+                if (s != null) { s.autoUlts = !s.autoUlts; s.Save(); }
+                Sfx.I?.Play("ui", 0.5f);
+                BuildModal();
+            }, autoU ? UI.Style.Primary : UI.Style.Secondary, 36);
+            autoBtn.GetComponent<RectTransform>().At(0.5f, 1, 560, 96, 0, -384);
+
+            var retreatBtn = UI.Btn(p.transform, _retreatArmed ? "Confirm Retreat?" : "Retreat", () =>
+            {
+                if (!_retreatArmed)
+                {
+                    _retreatArmed = true;
+                    Sfx.I?.Play("ui", 0.5f);
+                    BuildModal();
+                    return;
+                }
+                Close();
+                _onRetreat?.Invoke();
+            }, _retreatArmed ? UI.Style.Danger : UI.Style.Ghost, 34);
+            retreatBtn.GetComponent<RectTransform>().At(0.5f, 1, 560, 96, 0, -520);
+        }
+
+        public void Close()
+        {
+            if (_modal != null) { UnityEngine.Object.Destroy(_modal); _modal = null; }
+            _retreatArmed = false;
+            Time.timeScale = 1f;
+        }
+
+        public void Dispose() => Close();
+    }
 }

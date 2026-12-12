@@ -103,6 +103,8 @@ namespace Ashfall
             return Sprite.Create(t, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100, 0, SpriteMeshType.FullRect, new Vector4(b, b, b, b));
         }
 
+        public enum StageVariant { Dusk, NightRain, FoggyDawn }
+        public static StageVariant CurrentVariant { get; private set; }
         public static Color StageTint { get; private set; } = Color.white;
 
         /// <summary>Stage map for this run: base, _b (night rain) or _c (foggy dawn), rolled when the stage is opened.</summary>
@@ -137,6 +139,7 @@ namespace Ashfall
                                     sector >= 7 ? new Color(1f, 0.72f, 0.72f) : Color.white;
                     }
                 }
+                CurrentVariant = pick.EndsWith("_b") ? StageVariant.NightRain : pick.EndsWith("_c") ? StageVariant.FoggyDawn : StageVariant.Dusk;
                 _mapRoll = new KeyValuePair<string, string>(baseName, pick);
             }
             return Get(_mapRoll.Value);

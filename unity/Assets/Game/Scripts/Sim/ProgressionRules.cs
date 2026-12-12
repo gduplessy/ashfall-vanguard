@@ -19,6 +19,15 @@ namespace Ashfall.Sim
         public int count;
     }
 
+    [Serializable]
+    public class ZoneRecord
+    {
+        public int level;
+        public int bestSeconds;
+        public int bestCombo;
+        public int stars;
+    }
+
     /// <summary>Pure-C# campaign progression state and rules (zero UnityEngine dependencies).</summary>
     [Serializable]
     public class ProgressionState
@@ -29,11 +38,12 @@ namespace Ashfall.Sim
         public List<HeroSave> heroes = new List<HeroSave>();
         public SlotSave[] slots = new SlotSave[3];
         public bool autoUlts;
+        public bool muted;
         public bool devUnlock;                      // TEMP testing: every zone selectable; progression unchanged
-        public int speed = 1;
         public int bestEndlessSeconds, bestEndlessKills, bestEndlessBosses;
         public int scrap;
         public int[] upgrades = new int[ArmoryUpgrades.Count];
+        public List<ZoneRecord> records = new List<ZoneRecord>();
 
         public static readonly Row[] SlotRows = { Row.Front, Row.Front, Row.Back };
         public static readonly string[] SlotNames = { "Front Left", "Front Right", "Back Line" };
@@ -129,6 +139,47 @@ namespace Ashfall.Sim
                 var s = slots[i];
                 s.count = Math.Min(s.count, Math.Min(Capacity, Available(s.unitId, i)));
             }
+
+            var cleanRecs = new List<ZoneRecord>();
+            var seenLvl = new HashSet<int>();
+            if (records != null)
+            {
+                foreach (var rec in records)
+                {
+                    if (rec == null || rec.level < 1 || rec.level > Campaign.LevelCount || !seenLvl.Add(rec.level))
+                        continue;
+                    rec.bestSeconds = Math.Max(0, rec.bestSeconds);
+                    rec.bestCombo = Math.Max(0, rec.bestCombo);
+                    rec.stars = Math.Max(0, Math.Min(3, rec.stars));
+                    cleanRecs.Add(rec);
+                }
+            }
+            records = cleanRecs;
+        }
+
+        public ZoneRecord GetRecord(int level) => records?.FirstOrDefault(r => r != null && r.level == level);
+
+        public (int stars, bool newBest) RecordZoneWin(int level, int seconds, int bestCombo, float surviveRatio, bool anySquadWiped)
+        {
+            if (records == null) records = new List<ZoneRecord>();
+            int stars = CombatTuning.ComputeStars(surviveRatio, bestCombo, anySquadWiped);
+            seconds = Math.Max(1, seconds);
+            bestCombo = Math.Max(0, bestCombo);
+            var rec = GetRecord(level);
+            bool newBest = false;
+            if (rec == null)
+            {
+                rec = new ZoneRecord { level = level, bestSeconds = seconds, bestCombo = bestCombo, stars = stars };
+                records.Add(rec);
+                newBest = true;
+            }
+            else
+            {
+                if (stars > rec.stars) { rec.stars = stars; newBest = true; }
+                if (rec.bestSeconds == 0 || seconds < rec.bestSeconds) { rec.bestSeconds = seconds; newBest = true; }
+                if (bestCombo > rec.bestCombo) { rec.bestCombo = bestCombo; newBest = true; }
+            }
+            return (stars, newBest);
         }
 
         public int Capacity => Campaign.SquadCapacity(cleared);

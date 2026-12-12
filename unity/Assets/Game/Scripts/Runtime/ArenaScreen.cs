@@ -80,6 +80,7 @@ namespace Ashfall
         AirstrikeButton _strike; bool _striking; ComboCounter _combo;
         Image _bossBar, _bossBarLag, _flash; TextMeshProUGUI _bossHpTxt, _buffTxt;
         BattleBanner _banner;
+        CombatPauseOverlay _pause;
 
         // ================================================================ setup
         public void Init(int level)
@@ -97,8 +98,11 @@ namespace Ashfall
 
         void OnEnable() => EnhancedTouchSupport.Enable();
 
+        void OnApplicationPause(bool paused) { if (paused && !_over) _pause?.Open(); }
+
         void OnDestroy()
         {
+            _pause?.Dispose();
             if (_world) Destroy(_world.gameObject);
             if (GameBoot.I && GameBoot.I.IsActiveScreen(this))
             {
@@ -204,7 +208,7 @@ namespace Ashfall
             var sh = new GameObject("sh").AddComponent<SpriteRenderer>(); sh.transform.SetParent(go.transform, false);
             sh.sprite = Art.Shadow; sh.sharedMaterial = Art.Unlit; sh.color = new Color(0, 0, 0, 0.6f);
             float sw = b.Sr.sprite.bounds.size.x * 0.8f; sh.transform.localScale = new Vector3(sw, sw * 0.3f, 1); b.Shadow = sh;
-            b.MaxHp = b.Hp = 1400f * _hpMult * (1 + _level.Level * 0.05f) * 1.3f;
+            b.MaxHp = b.Hp = CombatTuning.ArenaBossHp(_level.Level);
             b.Dmg = 0.11f; // fraction of squad max HP per melee hit
             _bossHome = new Vector2(0, 4.2f);
             b.Pos = _bossHome + new Vector2(0, 8);
@@ -1399,8 +1403,20 @@ namespace Ashfall
             foreach (var kv in _killsByKind)
                 if (kv.Value > 0 && Db.Units.ContainsKey(kv.Key))
                     r.Squads.Add(new SquadResult { SquadId = id++, Side = Side.Enemy, UnitId = kv.Key, Initial = kv.Value, Dead = kv.Value });
-            var notes = SaveData.Current.Apply(r, _level);
-            notes.Insert(0, won ? $"{_bossDef.Name} slain in {Mathf.RoundToInt(_time)}s" : $"{_bossDef.Name} survived with {hpPct}% HP");
+            List<string> notes;
+            if (won)
+            {
+                float avgSurv = _squads.Count > 0 ? _squads.Average(q => Mathf.Clamp01(q.Hp / q.MaxHp)) : 0f;
+                bool anyWiped = _squads.Any(q => q.Dead);
+                var (stars, newBest) = SaveData.Current.RecordZoneWin(_level.Level, Mathf.RoundToInt(_time), _combo?.Best ?? 0, avgSurv, anyWiped);
+                notes = SaveData.Current.Apply(r, _level);
+                notes.Insert(0, (newBest ? "NEW BEST! " : "") + new string('★', stars) + $" · {_bossDef.Name} slain in {Mathf.RoundToInt(_time)}s");
+            }
+            else
+            {
+                notes = SaveData.Current.Apply(r, _level);
+                notes.Insert(0, $"{_bossDef.Name} survived with {hpPct}% HP");
+            }
             if (_combo != null && _combo.Best >= 3) notes.Insert(1, $"Best combo x{_combo.Best}");
             GameBoot.I.ShowReport(r, _level, notes);
         }
@@ -1428,8 +1444,7 @@ namespace Ashfall
 
             _buffTxt = UI.Txt(root, "", 22, new Color(1f, 0.8f, 0.55f), TextAlignmentOptions.Left, true); _buffTxt.rectTransform.At(0, 1, 700, 30, 32, -152);
 
-            var skip = UI.Btn(root, "Retreat", () => { if (!_over) foreach (var q in _squads) q.Hp = 0; }, UI.Style.Ghost, 20);
-            skip.GetComponent<RectTransform>().At(1, 1, 150, 52, -24, -150);
+            _pause = new CombatPauseOverlay(root, -150, () => _over, () => { if (!_over) foreach (var q in _squads) q.Hp = 0; });
 
             // Hero cards
             var heroes = _squads.Where(q => q.Hero != null).Select(q => q.Hero).ToList();

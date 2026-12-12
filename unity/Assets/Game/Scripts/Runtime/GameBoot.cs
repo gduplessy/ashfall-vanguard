@@ -34,7 +34,8 @@ namespace Ashfall
             BuildPost();
             BuildUi();
             gameObject.AddComponent<Fx>();
-            gameObject.AddComponent<Sfx>();
+            var sfx = gameObject.AddComponent<Sfx>();
+            sfx.Muted = SaveData.Current.muted;
             ShowMenu();
         }
 

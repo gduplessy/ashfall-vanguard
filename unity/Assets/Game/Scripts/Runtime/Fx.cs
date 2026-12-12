@@ -134,11 +134,35 @@ namespace Ashfall
             if (Ambient) AmbientTick(dt);
         }
 
-        float _emberAcc, _smokeAcc;
+        float _emberAcc, _smokeAcc, _weatherAcc;
         void AmbientTick(float dt)
         {
             var cam = GameBoot.I.Cam;
             float h = cam.orthographicSize, w = h * cam.aspect;
+            if (Art.CurrentVariant == Art.StageVariant.NightRain)
+            {
+                _weatherAcc += dt * 42f;
+                while (_weatherAcc > 1)
+                {
+                    _weatherAcc--;
+                    var pos = new Vector2(Random.Range(-w - 1f, w + 2f), h + 1f);
+                    var vel = new Vector2(-3.5f, -24f);
+                    var p = Spawn(Art.Streak, Art.Additive, pos, vel, Random.Range(0.7f, 1.1f),
+                        new Color(0.65f, 0.82f, 1f, 0.32f), new Color(0.5f, 0.7f, 1f, 0.1f), 0.14f, 0.12f, 31900);
+                    p.Stretch = true;
+                }
+            }
+            else if (Art.CurrentVariant == Art.StageVariant.FoggyDawn)
+            {
+                _weatherAcc += dt * 18f;
+                while (_weatherAcc > 1)
+                {
+                    _weatherAcc--;
+                    var pos = new Vector2(Random.Range(-w - 1f, w + 1f), h + 0.5f);
+                    Spawn(Art.Dot, Art.Unlit, pos, new Vector2(Random.Range(-0.9f, -0.2f), Random.Range(-1.8f, -0.9f)), Random.Range(5f, 9f),
+                        new Color(0.85f, 0.84f, 0.82f, 0.45f), new Color(0.8f, 0.8f, 0.8f, 0f), Random.Range(0.06f, 0.13f), 0.04f, 31900);
+                }
+            }
             _emberAcc += dt * 14f;
             while (_emberAcc > 1)
             {

@@ -192,7 +192,15 @@ namespace Ashfall
             var nm = UI.Txt(ring.transform, (def.IsBoss ? "<color=#ff6a50>BOSS</color>  " : "") + def.Name, 30, locked ? new Color(1, 1, 1, 0.4f) : Color.white, TextAlignmentOptions.Center, true);
             nm.rectTransform.At(0.5f, 0, 520, 40, 0, -46);
             nm.outlineWidth = 0.2f; nm.outlineColor = new Color32(0, 0, 0, 255);
-            if (cleared) { var ck = UI.Txt(ring.transform, "CLEARED", 22, Art.Teal, TextAlignmentOptions.Center, true); ck.rectTransform.At(0.5f, 1, 200, 30, 0, 30); }
+            if (cleared)
+            {
+                var rec = s.GetRecord(lvl);
+                string starStr = rec != null && rec.stars > 0
+                    ? $"<color=#ffd24d>{new string('★', rec.stars)}</color><color=#555a60>{new string('☆', 3 - rec.stars)}</color>"
+                    : "CLEARED";
+                var ck = UI.Txt(ring.transform, starStr, rec != null && rec.stars > 0 ? 28 : 22, Art.Teal, TextAlignmentOptions.Center, true);
+                ck.rectTransform.At(0.5f, 1, 220, 34, 0, 32);
+            }
             if (!locked) UI.Clickable(ring, () => { Sfx.I.Play("ui"); ShowSheet(def); });
         }
 
