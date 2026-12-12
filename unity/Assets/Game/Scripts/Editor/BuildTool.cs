@@ -76,7 +76,6 @@ public static class BuildTool
             AssetDatabase.CreateAsset(m, path);
         }
         Mat("Additive", "Ashfall/AdditiveGlow", 3f);
-        Mat("Lit", "Universal Render Pipeline/2D/Sprite-Lit-Default");
         Mat("Unlit", "Universal Render Pipeline/2D/Sprite-Unlit-Default");
     }
 
@@ -118,7 +117,7 @@ public static class BuildTool
         QualitySettings.SetQualityLevel(top, true);
         QualitySettings.vSyncCount = 0;
         QualitySettings.antiAliasing = 0;
-        QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
+        QualitySettings.anisotropicFiltering = AnisotropicFiltering.Disable;
     }
 
     static void ConfigureUrp()

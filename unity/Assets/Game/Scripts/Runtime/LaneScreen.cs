@@ -7,7 +7,6 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.EnhancedTouch;
-using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 using ETouch = UnityEngine.InputSystem.EnhancedTouch.Touch;
 using TouchPhase = UnityEngine.InputSystem.TouchPhase;
@@ -210,8 +209,6 @@ namespace Ashfall
             _bgA.transform.position = new Vector3(0, 0, 0);
             _bgB.transform.position = new Vector3(0, _bgH, 0);
 
-            var global = FindAnyObjectByType<Light2D>();
-            if (global && global.lightType == Light2D.LightType.Global) { global.intensity = 0.85f; global.color = new Color(0.85f, 0.88f, 1f); }
             var key = new GameObject("squadGlow").AddComponent<SpriteRenderer>();
             key.transform.SetParent(_world, false);
             key.sprite = Art.Glow; key.sharedMaterial = Art.Additive; key.sortingOrder = -31500;
