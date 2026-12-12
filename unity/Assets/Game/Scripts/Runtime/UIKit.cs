@@ -242,4 +242,24 @@ namespace Ashfall
             if (_g) { var c = _g.color; c.a = _a * Mathf.Lerp(0.55f, 1f, k); _g.color = c; }
         }
     }
+
+    /// <summary>Keeps a RectTransform matched to Screen.safeArea across orientation/cutout/bar changes.</summary>
+    public class SafeAreaFitter : MonoBehaviour
+    {
+        Rect _lastSa;
+        int _lastW, _lastH;
+        void Awake() => Apply();
+        void Update()
+        {
+            if (Screen.safeArea != _lastSa || Screen.width != _lastW || Screen.height != _lastH)
+                Apply();
+        }
+        void Apply()
+        {
+            _lastSa = Screen.safeArea;
+            _lastW = Screen.width;
+            _lastH = Screen.height;
+            if (_lastW > 0 && _lastH > 0) UI.SafeArea((RectTransform)transform);
+        }
+    }
 }

@@ -273,8 +273,17 @@ namespace Ashfall
             var hint = UI.Txt(root, "<color=#f3734a>MELEE</color> > <color=#59ccf2>RANGED</color> > <color=#f2cc4d>HEAVY</color> > <color=#f3734a>MELEE</color>   <color=#8a9096>counter = +25% damage</color>", 23, Color.white, TextAlignmentOptions.Center, true);
             hint.rectTransform.HStretch(1, 34, -344, 24);
 
-            // ---- Squads ----
-            for (int i = 0; i < 3; i++) SlotCard(root, i, -392 - i * 446);
+            // ---- Squads (scrollable between header & footer for 16:9 / 18:9 / 20:9) ----
+            var scrollRt = UI.Rect(root, "squadScroll").Fill(0, 224, 0, 384);
+            var scroll = scrollRt.gameObject.AddComponent<ScrollRect>();
+            scroll.horizontal = false; scroll.movementType = ScrollRect.MovementType.Elastic; scroll.decelerationRate = 0.12f;
+            scrollRt.gameObject.AddComponent<RectMask2D>();
+            scrollRt.gameObject.AddComponent<Image>().color = new Color(0, 0, 0, 0.001f);
+            var content = UI.Rect(scrollRt, "content");
+            content.anchorMin = new Vector2(0, 1); content.anchorMax = new Vector2(1, 1); content.pivot = new Vector2(0.5f, 1);
+            content.sizeDelta = new Vector2(0, 3 * 446 + 16);
+            scroll.content = content;
+            for (int i = 0; i < 3; i++) SlotCard(content, i, -8 - i * 446);
 
             // ---- Footer: power comparison + CTA ----
             var bottom = UI.Panel(root, Art.Panel, true); bottom.rectTransform.HStretch(0, 196, 16, 24);
@@ -434,11 +443,23 @@ namespace Ashfall
             string dur = r.Rounds >= 60 ? $"{r.Rounds / 60}:{r.Rounds % 60:00}" : $"{r.Rounds}s";
             UI.Txt(root, $"{level.Name}  ·  {dur}", 34, Art.TextDim).rectTransform.HStretch(1, 50, -230);
 
-            var panel = UI.Panel(root, Art.Panel, true); panel.rectTransform.HStretch(1, 1180, -310, 20);
+            // Scrollable report body between header and bottom buttons
+            var scrollRt = UI.Rect(root, "reportScroll").Fill(0, 220, 0, 290);
+            var scroll = scrollRt.gameObject.AddComponent<ScrollRect>();
+            scroll.horizontal = false; scroll.movementType = ScrollRect.MovementType.Elastic; scroll.decelerationRate = 0.12f;
+            scrollRt.gameObject.AddComponent<RectMask2D>();
+            scrollRt.gameObject.AddComponent<Image>().color = new Color(0, 0, 0, 0.001f);
+            var content = UI.Rect(scrollRt, "content");
+            content.anchorMin = new Vector2(0, 1); content.anchorMax = new Vector2(1, 1); content.pivot = new Vector2(0.5f, 1);
+            scroll.content = content;
+
+            var playerSquads = r.Squads.Where(s => s.Side == Side.Player).ToList();
+            float panelH = 80 + playerSquads.Count * 250 + 180;
+            var panel = UI.Panel(content, Art.Panel, true); panel.rectTransform.HStretch(1, panelH, -10, 20);
             UI.Txt(panel.transform, "YOUR MARCH", 28, Art.Orange, TextAlignmentOptions.Left, true).rectTransform.HStretch(1, 40, -24, 30);
             var mvp = r.Mvp;
             int row = 0;
-            foreach (var s in r.Squads.Where(s => s.Side == Side.Player))
+            foreach (var s in playerSquads)
             {
                 float y = -80 - row * 250; row++;
                 var line = UI.Panel(panel.transform, Art.PanelLight, true); line.rectTransform.HStretch(1, 230, y, 20);
@@ -457,11 +478,13 @@ namespace Ashfall
             UI.Txt(panel.transform, "HORDE", 28, Art.Red, TextAlignmentOptions.Left, true).rectTransform.HStretch(1, 40, ey, 30);
             string horde = string.Join("    ", r.Squads.Where(s => s.Side == Side.Enemy).Select(s =>
                 Db.Units[s.UnitId].IsBoss ? $"{Db.Units[s.UnitId].Name} {(s.Survivors == 0 ? "<color=#6ee08a>SLAIN</color>" : $"{s.Survivors}%")}" : $"{Db.Units[s.UnitId].Name} <b>{s.Dead:N0}</b> killed"));
-            UI.Txt(panel.transform, horde, 28, Color.white, TextAlignmentOptions.Left).rectTransform.HStretch(1, 80, ey - 44, 30);
+            UI.Txt(panel.transform, horde, 28, Color.white, TextAlignmentOptions.Left).rectTransform.HStretch(1, 100, ey - 44, 30);
 
-            var rew = UI.Panel(root, Art.Panel, true); rew.rectTransform.HStretch(0, 420, 240, 20);
+            float rewH = Mathf.Max(340, 120 + notes.Count * 54);
+            var rew = UI.Panel(content, Art.Panel, true); rew.rectTransform.HStretch(1, rewH, -(panelH + 30), 20);
             UI.Txt(rew.transform, won ? "REWARDS" : "AFTERMATH", 28, Art.Orange, TextAlignmentOptions.Left, true).rectTransform.HStretch(1, 40, -24, 30);
             UI.Txt(rew.transform, string.Join("\n", notes.Select(n => "· " + n)), 32, Color.white, TextAlignmentOptions.TopLeft).rectTransform.Fill(30, 20, 30, 80);
+            content.sizeDelta = new Vector2(0, panelH + rewH + 50);
 
             var cont = UI.Btn(root, won ? "Continue" : "Regroup", () => { Sfx.I.Play("ui"); GameBoot.I.ShowMap(); }, UI.Style.Primary, 52);
             cont.GetComponent<RectTransform>().At(0.5f, 0, 520, 140, -280, 60);

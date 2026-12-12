@@ -94,7 +94,7 @@ namespace Ashfall
             go.AddComponent<GraphicRaycaster>();
             UiFull = UI.Rect(go.transform, "Full").Fill();
             UiRoot = UI.Rect(go.transform, "Safe");
-            UI.SafeArea(UiRoot);
+            UiRoot.gameObject.AddComponent<SafeAreaFitter>();
 
             var es = new GameObject("EventSystem");
             es.AddComponent<EventSystem>();

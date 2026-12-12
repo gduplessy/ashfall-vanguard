@@ -6,7 +6,10 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.EnhancedTouch;
 using UnityEngine.UI;
+using ETouch = UnityEngine.InputSystem.EnhancedTouch.Touch;
+using TouchPhase = UnityEngine.InputSystem.TouchPhase;
 
 namespace Ashfall
 {
@@ -67,7 +70,7 @@ namespace Ashfall
         Vector2 _fireFieldPos;
         bool _over;
         readonly Dictionary<string, int> _killsByKind = new Dictionary<string, int>();
-        ASquad _selected, _drag; bool _pendingTap; Vector2 _pressPos;
+        ASquad _selected, _drag; bool _pendingTap; int _dragFingerId = -1;
         readonly List<SpriteRenderer> _dragDots = new List<SpriteRenderer>();
         SpriteRenderer _dragRing;
 
@@ -91,6 +94,8 @@ namespace Ashfall
             BuildHud();
             StartCoroutine(Intro());
         }
+
+        void OnEnable() => EnhancedTouchSupport.Enable();
 
         void OnDestroy()
         {
@@ -221,7 +226,8 @@ namespace Ashfall
             UpdateSquadVisuals(dt);
             UpdateEnemyVisuals(dt);
             UpdateHud(dt);
-            if (_over) return;
+            if (_over) { if (_drag != null || _pendingTap || _dragFingerId >= 0) CancelDrag(); return; }
+            if (_drag != null && _drag.Dead) CancelDrag();
             _time += dt;
             _warcryT -= dt; _shieldT -= dt; _fireFieldT -= dt;
 
@@ -238,46 +244,104 @@ namespace Ashfall
         }
 
         // ---------------------------------------------------------------- input
+        void CancelDrag()
+        {
+            _drag = null;
+            _pendingTap = false;
+            _dragFingerId = -1;
+            DrawPath(null, Vector2.zero, false);
+        }
+
         void HandleInput()
         {
-            var p = Pointer.current;
-            if (p == null) return;
             var cam = GameBoot.I.Cam;
-            Vector2 sp = p.position.ReadValue();
-            Vector2 wp = cam.ScreenToWorldPoint(sp);
-            if (p.press.wasPressedThisFrame && !IsOverUi(sp))
+            var touches = ETouch.activeTouches;
+            if (touches.Count > 0 || _dragFingerId >= 0)
             {
-                _pressPos = wp;
-                _drag = _squads.Where(q => !q.Dead && Vector2.Distance(q.Center, wp) < q.Radius + 1.0f).OrderBy(q => Vector2.Distance(q.Center, wp)).FirstOrDefault();
-                if (_drag != null) { _selected = _drag; Sfx.I.Play("ui", 0.5f); }
-                else _pendingTap = _selected != null && !_selected.Dead;
-            }
-            var actor = _drag ?? (_pendingTap ? _selected : null);
-            if (actor != null && p.press.isPressed)
-            {
-                bool showPath = _drag != null && Vector2.Distance(wp, _drag.Center) > 0.6f;
-                DrawPath(showPath ? actor.Center : (Vector2?)null, wp, TargetAt(wp) != null);
-            }
-            if (p.press.wasReleasedThisFrame)
-            {
-                if (actor != null && (_drag == null || Vector2.Distance(wp, _drag.Center) > 0.6f))
+                if (_dragFingerId < 0)
                 {
-                    var target = TargetAt(wp);
-                    if (target != null)
+                    for (int i = 0; i < touches.Count; i++)
                     {
-                        actor.Focus = target;
-                        Fx.I.Ring(target is AEnemy e ? e.Center : (Vector2)((ACrate)target).T.position + Vector2.up * 0.4f, Art.Red, 0.4f, 1.8f, 0.35f);
+                        var t = touches[i];
+                        if (t.phase == TouchPhase.Began && !IsOverUi(t.screenPosition))
+                        {
+                            _dragFingerId = t.touchId;
+                            BeginPress(cam.ScreenToWorldPoint(t.screenPosition));
+                            break;
+                        }
+                    }
+                    return;
+                }
+                bool found = false;
+                for (int i = 0; i < touches.Count; i++)
+                {
+                    var t = touches[i];
+                    if (t.touchId != _dragFingerId) continue;
+                    found = true;
+                    Vector2 wp = cam.ScreenToWorldPoint(t.screenPosition);
+                    if (t.phase == TouchPhase.Ended)
+                    {
+                        CompletePress(wp);
+                        CancelDrag();
+                    }
+                    else if (t.phase == TouchPhase.Canceled)
+                    {
+                        CancelDrag();
                     }
                     else
                     {
-                        actor.Focus = null;
-                        actor.Dest = new Vector2(Mathf.Clamp(wp.x, -HalfW, HalfW), Mathf.Clamp(wp.y - 0.5f, MinY, MaxY));
-                        Fx.I.Ring(actor.Dest, new Color(0.5f, 0.85f, 1f), 0.3f, 1.4f, 0.35f);
+                        HoldPress(wp);
                     }
-                    Sfx.I.Play("ui", 0.6f);
+                    break;
                 }
-                _drag = null; _pendingTap = false;
-                DrawPath(null, wp, false);
+                if (!found) CancelDrag();
+                return;
+            }
+
+            var mouse = Mouse.current;
+            if (mouse == null) return;
+            Vector2 sp = mouse.position.ReadValue();
+            Vector2 mwp = cam.ScreenToWorldPoint(sp);
+            if (mouse.leftButton.wasPressedThisFrame && !IsOverUi(sp)) BeginPress(mwp);
+            if (mouse.leftButton.isPressed) HoldPress(mwp);
+            if (mouse.leftButton.wasReleasedThisFrame) { CompletePress(mwp); CancelDrag(); }
+            else if (!mouse.leftButton.isPressed && (_drag != null || _pendingTap)) CancelDrag();
+        }
+
+        void BeginPress(Vector2 wp)
+        {
+            _drag = _squads.Where(q => !q.Dead && Vector2.Distance(q.Center, wp) < q.Radius + 1.0f).OrderBy(q => Vector2.Distance(q.Center, wp)).FirstOrDefault();
+            if (_drag != null) { _selected = _drag; Sfx.I.Play("ui", 0.5f); }
+            else _pendingTap = _selected != null && !_selected.Dead;
+        }
+
+        void HoldPress(Vector2 wp)
+        {
+            var actor = _drag ?? (_pendingTap ? _selected : null);
+            if (actor == null || actor.Dead) { DrawPath(null, wp, false); return; }
+            bool showPath = _drag != null && Vector2.Distance(wp, _drag.Center) > 0.6f;
+            DrawPath(showPath ? actor.Center : (Vector2?)null, wp, TargetAt(wp) != null);
+        }
+
+        void CompletePress(Vector2 wp)
+        {
+            var actor = _drag ?? (_pendingTap ? _selected : null);
+            if (actor == null || actor.Dead) return;
+            if (_drag == null || Vector2.Distance(wp, _drag.Center) > 0.6f)
+            {
+                var target = TargetAt(wp);
+                if (target != null && TargetAlive(target))
+                {
+                    actor.Focus = target;
+                    Fx.I.Ring(TargetPos(target), Art.Red, 0.4f, 1.8f, 0.35f);
+                }
+                else
+                {
+                    actor.Focus = null;
+                    actor.Dest = new Vector2(Mathf.Clamp(wp.x, -HalfW, HalfW), Mathf.Clamp(wp.y - 0.5f, MinY, MaxY));
+                    Fx.I.Ring(actor.Dest, new Color(0.5f, 0.85f, 1f), 0.3f, 1.4f, 0.35f);
+                }
+                Sfx.I.Play("ui", 0.6f);
             }
         }
 
@@ -1106,6 +1170,7 @@ namespace Ashfall
         IEnumerator End(bool won)
         {
             _over = true;
+            CancelDrag();
             Sfx.I.Play(won ? "win" : "lose", 0.9f, 0);
             yield return Banner(won ? "BOSS SLAIN" : "SQUADS LOST", won ? Art.Orange : Art.Red, 2.2f);
             var r = new BattleResult { Winner = won ? Side.Player : Side.Enemy, Rounds = Mathf.RoundToInt(_time) };

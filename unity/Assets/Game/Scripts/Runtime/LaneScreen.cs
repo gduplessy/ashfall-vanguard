@@ -6,8 +6,11 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.EnhancedTouch;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
+using ETouch = UnityEngine.InputSystem.EnhancedTouch.Touch;
+using TouchPhase = UnityEngine.InputSystem.TouchPhase;
 
 namespace Ashfall
 {
@@ -100,7 +103,7 @@ namespace Ashfall
         int _script_i;
         float _dist, _length, _time;
         float _squadX, _squadY = DefaultSquadY;
-        Vector2 _targetPos, _dragStartPointer, _dragStartSquad; bool _dragging;
+        Vector2 _targetPos, _dragStartPointer, _dragStartSquad; bool _dragging; int _steerFingerId = -1;
         float _firewallY;
         float _soldiers, _startSoldiers, _peak;
         int _weapon, _weaponTierSpawned;
@@ -147,6 +150,8 @@ namespace Ashfall
             BuildHud();
             StartCoroutine(Intro());
         }
+
+        void OnEnable() => EnhancedTouchSupport.Enable();
 
         void OnDestroy()
         {
@@ -540,7 +545,7 @@ namespace Ashfall
             float dt = Time.deltaTime;
             UpdateFigures(dt);
             UpdateHud();
-            if (_over) return;
+            if (_over) { _dragging = false; _steerFingerId = -1; return; }
             _time += dt;
             HandleInput(dt);
 
@@ -570,27 +575,74 @@ namespace Ashfall
                 maxY = Mathf.Min(maxY, _boss.T.position.y - _boss.Radius - CrowdRadius * 0.6f);
             maxY = Mathf.Max(MinSquadY, maxY);
 
-            var p = Pointer.current;
-            if (p != null)
+            var cam = GameBoot.I.Cam;
+            var touches = ETouch.activeTouches;
+            if (touches.Count > 0 || _steerFingerId >= 0)
             {
-                var cam = GameBoot.I.Cam;
-                if (p.press.wasPressedThisFrame)
+                if (_steerFingerId < 0)
                 {
-                    bool overUi = EventSystem.current != null && IsOverUi(p.position.ReadValue());
-                    if (!overUi)
+                    for (int i = 0; i < touches.Count; i++)
                     {
-                        _dragging = true;
-                        _dragStartPointer = cam.ScreenToWorldPoint(p.position.ReadValue());
-                        _dragStartSquad = _targetPos;
+                        var t = touches[i];
+                        if (t.phase == TouchPhase.Began && (EventSystem.current == null || !IsOverUi(t.screenPosition)))
+                        {
+                            _steerFingerId = t.touchId;
+                            _dragging = true;
+                            _dragStartPointer = cam.ScreenToWorldPoint(t.screenPosition);
+                            _dragStartSquad = _targetPos;
+                            break;
+                        }
                     }
                 }
-                if (!p.press.isPressed) _dragging = false;
-                if (_dragging)
+                else
                 {
-                    Vector2 wp = cam.ScreenToWorldPoint(p.position.ReadValue());
-                    _targetPos = new Vector2(
-                        Mathf.Clamp(_dragStartSquad.x + (wp.x - _dragStartPointer.x) * 1.35f, -RoadHalf + 0.6f, RoadHalf - 0.6f),
-                        Mathf.Clamp(_dragStartSquad.y + (wp.y - _dragStartPointer.y) * 1.25f, MinSquadY, maxY));
+                    bool found = false;
+                    for (int i = 0; i < touches.Count; i++)
+                    {
+                        var t = touches[i];
+                        if (t.touchId != _steerFingerId) continue;
+                        found = true;
+                        if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled)
+                        {
+                            _dragging = false;
+                            _steerFingerId = -1;
+                        }
+                        else if (_dragging)
+                        {
+                            Vector2 wp = cam.ScreenToWorldPoint(t.screenPosition);
+                            _targetPos = new Vector2(
+                                Mathf.Clamp(_dragStartSquad.x + (wp.x - _dragStartPointer.x) * 1.35f, -RoadHalf + 0.6f, RoadHalf - 0.6f),
+                                Mathf.Clamp(_dragStartSquad.y + (wp.y - _dragStartPointer.y) * 1.25f, MinSquadY, maxY));
+                        }
+                        break;
+                    }
+                    if (!found) { _dragging = false; _steerFingerId = -1; }
+                }
+            }
+            else
+            {
+                var mouse = Mouse.current;
+                if (mouse != null)
+                {
+                    if (mouse.leftButton.wasPressedThisFrame)
+                    {
+                        Vector2 sp = mouse.position.ReadValue();
+                        bool overUi = EventSystem.current != null && IsOverUi(sp);
+                        if (!overUi)
+                        {
+                            _dragging = true;
+                            _dragStartPointer = cam.ScreenToWorldPoint(sp);
+                            _dragStartSquad = _targetPos;
+                        }
+                    }
+                    if (!mouse.leftButton.isPressed) _dragging = false;
+                    if (_dragging)
+                    {
+                        Vector2 wp = cam.ScreenToWorldPoint(mouse.position.ReadValue());
+                        _targetPos = new Vector2(
+                            Mathf.Clamp(_dragStartSquad.x + (wp.x - _dragStartPointer.x) * 1.35f, -RoadHalf + 0.6f, RoadHalf - 0.6f),
+                            Mathf.Clamp(_dragStartSquad.y + (wp.y - _dragStartPointer.y) * 1.25f, MinSquadY, maxY));
+                    }
                 }
             }
             _targetPos.y = Mathf.Clamp(_targetPos.y, MinSquadY, maxY);
