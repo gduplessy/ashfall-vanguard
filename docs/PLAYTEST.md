@@ -18,7 +18,8 @@ Both reference windows came from promotional footage. The arena montage includes
 
 ## Regression checks
 
-- Verify that the first gate is readable at frame zero. Check the HUD again while the new soldiers join.
+- Check the opening crew rescue on both sides (odd and even campaign zones). Collecting it grants three soldiers once. Passing it costs nothing. In both cases the hint should switch to gate selection.
+- Verify that the first gate is readable at frame zero. Confirm the panels fade over the formation while the numbers stay visible.
 - Follow the first targeted squad from the slam warning through the evacuation and impact. Check the next supply drop against the cast announcement.
 - Exercise overlapping hazards, pausing during effects, repeated battle entry, muted audio and retreat in interactive play.
 - Run the simulator, balance sweep and Unity EditMode suite after gameplay changes. Verify touch and shader behavior separately on the target Android GPU.

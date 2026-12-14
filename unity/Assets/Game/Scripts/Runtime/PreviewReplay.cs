@@ -96,10 +96,10 @@ namespace Ashfall
                 {
                     float t = i / 30f;
                     Vector2 p = lane
-                        ? new Vector2(0.5f + 0.26f * Mathf.Sin((t - 2) * 1.15f), 0.29f + 0.04f * Mathf.Sin(t))
+                        ? new Vector2(t < 2f ? 0.5f - 0.19f * Mathf.Sin(Mathf.Clamp01((t - 0.2f) / 1.8f) * Mathf.PI) : 0.5f + 0.26f * Mathf.Sin((t - 2) * 1.15f), 0.29f + 0.04f * Mathf.Sin(t))
                         : new Vector2(Mathf.Lerp(0.25f, 0.58f, (t - 3.2f) * 1.5f), 0.30f);
                     var state = new MouseState { position = new Vector2(p.x * frame.width, p.y * frame.height) };
-                    bool pressed = lane ? i >= 60 && i < 420 : i >= 96 && i < 118;
+                    bool pressed = lane ? i >= 6 && i < 420 : i >= 96 && i < 118;
                     InputSystem.QueueStateEvent(mouse, state.WithButton(MouseButton.Left, pressed));
                     yield return end;
                     Snapshot(mode + i.ToString("D4"));

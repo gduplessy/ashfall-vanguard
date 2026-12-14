@@ -253,7 +253,7 @@ namespace Ashfall
             var key = new GameObject("squadGlow").AddComponent<SpriteRenderer>();
             key.transform.SetParent(_world, false);
             key.sprite = Art.Glow; key.sharedMaterial = Art.Additive; key.sortingOrder = -31500;
-            key.color = new Color(0.02f, 0.5f, 1f, 0.36f); key.transform.localScale = Vector3.one * 9f;
+            key.color = new Color(0.02f, 0.5f, 1f, 0.42f); key.transform.localScale = Vector3.one * 9f;
             key.gameObject.AddComponent<FollowSquad>().Screen = this;
 
             // Keep the whole formation legible on the wet road, even as it doubles in size.
@@ -263,7 +263,7 @@ namespace Ashfall
             halo.sprite = Art.Ring;
             halo.sharedMaterial = Art.Additive;
             halo.sortingOrder = -27999;
-            halo.color = new Color(0.05f, 0.66f, 1f, 0.43f);
+            halo.color = new Color(0.04f, 0.76f, 1f, 0.64f);
 
             for (int i = 0; i < MaxFigures; i++)
             {
@@ -334,6 +334,7 @@ namespace Ashfall
             int openingCount = 10 + L * 2 + RI(0, 6);
             _script.Add((0f, () => SpawnWave(openingCount, L, 0)));
             _script.Add((0f, () => SpawnGate(L, true)));
+            _script.Add((0f, SpawnRescue));
             float d = 5f;
             int waveIdx = 1;
             string[] pattern = { "weapon", "wave", "crates", "weapon", "wave", "gate", "weapon", "wave", "crates", "weapon", "wave", "gate", "weapon", "wave", "weapon", "wave" };
@@ -582,6 +583,75 @@ namespace Ashfall
             _crates.Add(c);
         }
 
+        // Stranded crew offer a short detour before the first gate. Missing them is safe.
+        Transform _rescue;
+        TextMeshProUGUI _steeringHint;
+        static readonly Color RescueColor = new Color(0.38f, 1f, 0.67f);
+
+        void SpawnRescue()
+        {
+            _rescue = new GameObject("stranded crew").transform;
+            _rescue.SetParent(_world, false);
+            _rescue.localPosition = new Vector3(_level.Level % 2 == 1 ? -2.75f : 2.75f, 1.65f, 0);
+            SpriteRenderer Part(Sprite sprite, Vector2 offset, int order)
+            {
+                var sr = new GameObject("rescue").AddComponent<SpriteRenderer>();
+                sr.transform.SetParent(_rescue, false);
+                sr.transform.localPosition = offset;
+                sr.sprite = sprite;
+                sr.sharedMaterial = Art.Unlit;
+                sr.sortingOrder = order;
+                return sr;
+            }
+            var pool = Part(Art.Circle, Vector2.zero, -25000);
+            pool.color = new Color(0.025f, 0.46f, 0.28f, 0.68f);
+            pool.transform.localScale = new Vector3(1.95f, 1.3f, 1);
+            var rim = Part(Art.Ring, Vector2.zero, -24999);
+            rim.color = RescueColor;
+            rim.sharedMaterial = Art.Additive;
+            rim.transform.localScale = new Vector3(2.24f, 1.5f, 1);
+            for (int i = 0; i < 3; i++)
+            {
+                var crew = Part(_sprMarks, new Vector2((i - 1) * 0.44f, i == 1 ? 0.22f : -0.22f), i == 1 ? 800 : 801);
+                crew.transform.localScale = Vector3.one * (1.08f / _sprMarks.bounds.size.y);
+                crew.color = new Color(0.78f, 1f, 0.85f);
+            }
+            var label = new GameObject("rescue reward").AddComponent<TextMeshPro>();
+            label.transform.SetParent(_rescue, false);
+            label.transform.localPosition = Vector3.up * 1.58f;
+            label.text = "+3";
+            label.color = RescueColor;
+            label.fontStyle = FontStyles.Bold;
+            label.fontSize = 7.5f;
+            label.alignment = TextAlignmentOptions.Center;
+            label.outlineWidth = 0.3f;
+            label.outlineColor = new Color32(0, 0, 0, 255);
+            label.sortingOrder = 30001;
+        }
+
+        void UpdateRescue(float dt, float scroll)
+        {
+            if (!_rescue) return;
+            var last = _rescue.position;
+            _rescue.position += Vector3.down * (scroll * dt);
+            Vector2 p = _rescue.position;
+            if (p.y <= _squadY + 0.95f && last.y >= _squadY - 1.2f && Mathf.Abs(_squadX - p.x) < 1.18f)
+            {
+                AddSoldiers(3);
+                Fx.I.Ring(p, RescueColor, 0.4f, 3.5f, 0.42f);
+                Fx.I.Sparks(p, 10, RescueColor);
+                Sfx.I.Play("combo", 0.65f, 0f);
+            }
+            else if (p.y > -8.25f)
+            {
+                if (p.y < _squadY - 1.2f && _steeringHint) _steeringHint.text = "DRAG TO CHOOSE A GATE";
+                return;
+            }
+            if (_steeringHint) _steeringHint.text = "DRAG TO CHOOSE A GATE";
+            Destroy(_rescue.gameObject);
+            _rescue = null;
+        }
+
         void SpawnGate(int L, bool opening = false)
         {
             var go = new GameObject("gate"); go.transform.SetParent(_world, false);
@@ -677,16 +747,16 @@ namespace Ashfall
                 h.Text.SetText(h.Op == 'x' ? "x{0}" : h.Op == '+' ? "+{0}" : "-{0}", h.Value);
             }
             h.Tint = c;
-            EmphasizeHalf(h, false, 0f);
+            EmphasizeHalf(h, false, 0f, 0.9f);
         }
 
-        static void EmphasizeHalf(GateHalf h, bool selected, float dt)
+        static void EmphasizeHalf(GateHalf h, bool selected, float dt, float opacity)
         {
             h.Emphasis = Mathf.MoveTowards(h.Emphasis, selected ? 1f : 0f, dt * 9f);
             float t = h.Emphasis;
             Color c = h.Tint;
             var panel = c * (0.29f + t * 0.32f);
-            panel.a = 0.9f;
+            panel.a = opacity;
             h.Panel.color = panel;
             c.a = 0.42f + 0.5f * t;
             h.Frame.color = c;
@@ -754,6 +824,7 @@ namespace Ashfall
             UpdateZombies(dt, scroll);
             UpdateCrates(dt, scroll);
             UpdateBarrels(dt, scroll);
+            UpdateRescue(dt, scroll);
             UpdateGates(dt, scroll);
             UpdateHud();
             UpdateSpits(dt);
@@ -1780,8 +1851,10 @@ namespace Ashfall
                 g.R.Text.transform.localScale = Vector3.Lerp(g.R.Text.transform.localScale, Vector3.one, dt * 8);
                 if (!g.Used)
                 {
-                    EmphasizeHalf(g.L, _squadX < 0f, dt);
-                    EmphasizeHalf(g.R, _squadX >= 0f, dt);
+                    // Leave the decision labels solid while the squad passes through.
+                    float opacity = Mathf.Lerp(0.36f, 0.9f, Mathf.InverseLerp(0.3f, 2.55f, g.T.position.y - _squadY));
+                    EmphasizeHalf(g.L, _squadX < 0f, dt, opacity);
+                    EmphasizeHalf(g.R, _squadX >= 0f, dt, opacity);
                 }
                 // The gate starts ahead of the squad. A fast forward drag can cross
                 // the entire collection band in one frame, so only test the leading edge.
@@ -2137,12 +2210,13 @@ namespace Ashfall
 
             float strikeCd = Mathf.Max(12f, 28f - _armory.AirstrikeCooldownReduction);
             _strike = new AirstrikeButton(root, 100, strikeCd, () => StartCoroutine(AirstrikeRoutine()));
-            _combo = new ComboCounter(root) { Compact = true };
+            _combo = new ComboCounter(root);
             _combo.OnMilestone = (msg, col) => StartCoroutine(BannerRoutine(msg, col, 0.9f));
 
-            var hint = UI.Txt(root, _endless ? "DRAG TO STEER" : "DRAG TO CHOOSE A GATE", 28, new Color(1, 1, 1, 0.8f), TextAlignmentOptions.Center, true);
+            var hint = UI.Txt(root, _endless ? "DRAG TO STEER" : "DRAG TO RESCUE THE CREW", 28, new Color(1, 1, 1, 0.8f), TextAlignmentOptions.Center, true);
             hint.rectTransform.At(0.5f, 0, 660, 44, -65, 304); hint.characterSpacing = 3;
-            hint.gameObject.AddComponent<FadeOut>().Delay = 1.7f;
+            _steeringHint = hint;
+            hint.gameObject.AddComponent<FadeOut>().Delay = _endless ? 1.7f : 2.65f;
 
             _pause = new CombatPauseOverlay(root, -126, () => _over, () => { if (!_over) _soldiers = 0; });
 
