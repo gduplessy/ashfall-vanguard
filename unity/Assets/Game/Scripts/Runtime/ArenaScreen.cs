@@ -35,7 +35,7 @@ namespace Ashfall
             public readonly List<SpriteRenderer> Figs = new List<SpriteRenderer>();
             public readonly List<SpriteRenderer> FigShadows = new List<SpriteRenderer>();
             public readonly List<Vector2> FigPos = new List<Vector2>();
-            public string CountPrefix;
+            public string CallSign;
             public int LastShownAlive = -1;
             public Transform Badge; public TextMeshPro Count; public SpriteRenderer Ring, Bar, Plate;
             public float EvadeUntil, HitUntil, ClearUntil;
@@ -172,6 +172,19 @@ namespace Ashfall
             Sfx.I.Ambience(0.35f);
         }
 
+        // Use the original march order, so a lost or redeployed squad never renames its peers.
+        public static string SquadCallSign(IReadOnlyList<SquadSetup> march, int slot)
+        {
+            string id = march[slot].UnitId;
+            for (int i = 0; i < march.Count; i++)
+            {
+                if (i == slot || march[i].UnitId != id) continue;
+                string role = id == "rig" ? "RIG" : id == "brawler" ? "MELEE" : "RANGED";
+                return role + " " + (char)('A' + slot);
+            }
+            return id == "rig" ? "RIG" : Db.Units[id].Name.ToUpperInvariant();
+        }
+
         void BuildSquads()
         {
             var save = SaveData.Current;
@@ -210,7 +223,7 @@ namespace Ashfall
                     float sw = spr.bounds.size.x * 0.7f; sh.transform.localScale = new Vector3(sw, sw * 0.3f, 1);
                     q.Figs.Add(sr); q.FigShadows.Add(sh); q.FigPos.Add(q.Pos + new Vector2(Random.Range(-1f, 1f), -8f - Random.value * 2));
                 }
-                q.CountPrefix = def.Name.ToUpperInvariant() + "  ";
+                q.CallSign = SquadCallSign(march, i);
                 // Selection ring + world badge
                 q.Ring = new GameObject("ring").AddComponent<SpriteRenderer>(); q.Ring.transform.SetParent(_world, false);
                 q.Ring.sprite = Art.Ring; q.Ring.sharedMaterial = Art.Unlit; q.Ring.sortingOrder = -25100;
@@ -649,7 +662,7 @@ namespace Ashfall
                 if (displayKey != q.LastShownAlive)
                 {
                     q.LastShownAlive = displayKey;
-                    q.Count.text = (danger ? "! " : "") + q.CountPrefix + alive;
+                    q.Count.text = (danger ? "! " : "") + q.CallSign + "  " + alive;
                 }
                 q.Count.color = danger || sel || hit ? Color.white : rc;
                 float frac = Mathf.Clamp01(q.Hp / q.MaxHp);
@@ -967,7 +980,7 @@ namespace Ashfall
             Fx.I.Sparks(Vector2.Lerp(q.Center, from, 0.3f), 3, new Color(1f, 0.4f, 0.3f));
             if (q.Dead)
             {
-                Fx.I.Number(q.Center + Vector2.up, $"{q.Def.Name.ToUpperInvariant()} DOWN", Art.Red, 1.3f);
+                Fx.I.Number(q.Center + Vector2.up, $"{q.CallSign} DOWN", Art.Red, 1.3f);
                 if (_selected == q) _selected = _squads.FirstOrDefault(s => !s.Dead);
             }
         }
@@ -1486,14 +1499,14 @@ namespace Ashfall
                 case "energy": _ultBar?.AddEnergy(50); break;
                 case "weapon":
                     var tq = by ?? _squads.Where(q => !q.Dead).OrderByDescending(q => q.Dps).FirstOrDefault();
-                    if (tq != null) { tq.Dps *= 1.4f; txt = $"{tq.Def.Name.ToUpperInvariant()} WEAPONS UP"; }
+                    if (tq != null) { tq.Dps *= 1.4f; txt = $"{tq.CallSign} WEAPONS UP"; }
                     break;
                 case "reinforce":
                     var rq = by ?? _squads.Where(q => !q.Dead).OrderBy(q => q.Hp / q.MaxHp).FirstOrDefault();
                     if (rq != null) rq.Hp = Mathf.Min(rq.MaxHp, rq.Hp + rq.MaxHp * 0.45f);
                     // Revive a wiped squad if any.
                     var dead = _squads.FirstOrDefault(q => q.Dead);
-                    if (dead != null) { dead.Hp = dead.MaxHp * 0.3f; dead.Pos = dead.Dest = new Vector2(0, MinY); txt = $"{dead.Def.Name.ToUpperInvariant()} REDEPLOYED"; }
+                    if (dead != null) { dead.Hp = dead.MaxHp * 0.3f; dead.Pos = dead.Dest = new Vector2(0, MinY); txt = $"{dead.CallSign} REDEPLOYED"; }
                     break;
             }
             Fx.I.Explosion(pos + Vector2.up * 0.5f, 0.8f, info.col);
@@ -1816,8 +1829,7 @@ namespace Ashfall
                     {
                         if ((atRisk & (1 << i)) == 0) continue;
                         if (count++ > 0) targets += " + ";
-                        var unit = _squads[i];
-                        targets += unit.Setup.UnitId == "rig" ? "RIG" : unit.Def.Name.ToUpperInvariant();
+                        targets += _squads[i].CallSign;
                     }
                     action = count >= 3 ? "MOVE ALL SQUADS" : "DRAG " + targets;
                 }
