@@ -69,6 +69,7 @@ namespace Ashfall
         {
             public HeroDef Hero;
             public float Energy;
+            public bool WasReady;
             public Image Fill, Glow, Portrait, Charge;
             public RectTransform Ribbon;
         }
@@ -98,7 +99,7 @@ namespace Ashfall
                 card.Portrait = UI.Pic(maskRt, Art.HeroPortrait(heroes[i].Id), "por");
                 card.Portrait.preserveAspect = false;
                 card.Portrait.rectTransform.Fill();
-                card.Charge = UI.Img(maskRt, Art.White, new Color(1f, 0.56f, 0.16f, 0.28f), "charge");
+                card.Charge = UI.Img(maskRt, Art.White, new Color(1f, 0.56f, 0.16f, 0.13f), "charge");
                 card.Charge.type = Image.Type.Filled;
                 card.Charge.fillMethod = Image.FillMethod.Vertical;
                 card.Charge.rectTransform.Fill();
@@ -118,7 +119,7 @@ namespace Ashfall
                 var rib = UI.Img(f.transform, Art.Rounded, Art.Orange, "ribbon");
                 rib.rectTransform.At(0.5f, 1, 130, 44, 0, 18);
                 card.Ribbon = rib.rectTransform;
-                var st = UI.Txt(rib.transform, "TAP!", 26, new Color(0.08f, 0.05f, 0.02f), TextAlignmentOptions.Center, true);
+                var st = UI.Txt(rib.transform, "READY", 24, new Color(0.08f, 0.05f, 0.02f), TextAlignmentOptions.Center, true);
                 st.rectTransform.Fill();
                 st.characterSpacing = 6;
                 var cc = card;
@@ -135,7 +136,7 @@ namespace Ashfall
 
         void TryFire(Card c)
         {
-            if (c.Energy < 100f || _over) return;
+            if (c.Energy < 100f || _over || Time.timeScale == 0f) return;
             c.Energy = 0f;
             _onUlt?.Invoke(c.Hero);
         }
@@ -156,9 +157,11 @@ namespace Ashfall
                 }
                 c.Fill.fillAmount = Mathf.Lerp(c.Fill.fillAmount, c.Energy / 100f, dt * 10f);
                 bool ready = c.Energy >= 100f && !over;
+                if (ready && !c.WasReady && !autoUlt) Sfx.I.Play("ready", 0.7f, 0f, 0.6f);
+                c.WasReady = ready;
                 c.Glow.enabled = ready;
                 c.Charge.fillAmount = ready ? 0f : c.Fill.fillAmount;
-                c.Portrait.color = ready ? Color.white : new Color(0.45f, 0.45f, 0.48f);
+                c.Portrait.color = ready ? Color.white : new Color(0.8f, 0.8f, 0.84f);
                 if (c.Ribbon.gameObject.activeSelf != ready)
                     c.Ribbon.gameObject.SetActive(ready);
             }
@@ -197,6 +200,7 @@ namespace Ashfall
         {
             if (_modal != null) UnityEngine.Object.Destroy(_modal);
             var dim = UI.Img(_root, Art.White, new Color(0, 0, 0, 0.75f), "pauseModal");
+            dim.raycastTarget = true;
             dim.type = Image.Type.Simple; dim.rectTransform.Fill();
             _modal = dim.gameObject;
             var p = UI.Panel(dim.transform, Art.Panel, true);
@@ -245,7 +249,9 @@ namespace Ashfall
 
         public void Close()
         {
-            if (_modal != null) { UnityEngine.Object.Destroy(_modal); _modal = null; }
+            if (_modal == null) return;
+            UnityEngine.Object.Destroy(_modal);
+            _modal = null;
             _retreatArmed = false;
             Time.timeScale = 1f;
         }

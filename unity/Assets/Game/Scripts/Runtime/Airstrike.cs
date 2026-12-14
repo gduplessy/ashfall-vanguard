@@ -49,6 +49,7 @@ namespace Ashfall
 
         void Fire()
         {
+            if (Time.timeScale == 0f) return;
             if (_over || !Ready) { Sfx.I.Play("ui", 0.4f); return; }
             Charge = 0; _pop = 1;
             _onFire();

@@ -14,34 +14,53 @@ namespace Ashfall
         {
             var full = GameBoot.I.UiFull; var root = GameBoot.I.UiRoot;
             UI.Background(full, Art.Get("keyart"), Color.white);
-            var shade = UI.Img(full, Art.Gradient, new Color(0, 0, 0, 0.9f), "shade");
-            shade.type = Image.Type.Simple; shade.rectTransform.HStretch(0, 1100); shade.rectTransform.localScale = new Vector3(1, -1, 1);
-            var top = UI.Img(full, Art.Gradient, new Color(0, 0, 0, 0.6f), "top"); top.type = Image.Type.Simple; top.rectTransform.HStretch(1, 700);
+            var top = UI.Img(full, Art.Gradient, new Color(0.025f, 0.035f, 0.045f, 0.75f), "sky");
+            top.rectTransform.HStretch(1, 680);
+            UI.BottomShade(full, 960, 0.98f);
 
-            var t1 = UI.Title(root, "ASHFALL", 170, Color.white); t1.rectTransform.HStretch(1, 200, -160);
-            t1.fontStyle = FontStyles.Bold | FontStyles.Italic; t1.characterSpacing = 14;
-            var t2 = UI.Title(root, "VANGUARD", 82, Art.Orange); t2.rectTransform.HStretch(1, 100, -340); t2.characterSpacing = 40;
-            var tag = UI.Txt(root, "Hold the line. Burn the horde.", 38, Art.TextDim); tag.rectTransform.HStretch(1, 60, -450);
+            var title = UI.Title(root, "ASHFALL", 186, new Color(1f, 0.965f, 0.89f));
+            title.rectTransform.HStretch(1, 220, -90, 32);
+            title.fontStyle = FontStyles.Bold | FontStyles.Italic;
+            title.characterSpacing = 7;
+            title.textWrappingMode = TextWrappingModes.NoWrap;
+            var subtitle = UI.Title(root, "VANGUARD", 78, Art.Orange);
+            subtitle.rectTransform.HStretch(1, 104, -290);
+            subtitle.characterSpacing = 26;
+            foreach (int side in new[] { -1, 1 })
+                UI.Img(root, Art.White, Art.Orange, "rule").rectTransform.At(0.5f, 1, 126, 6, side * 390, -340);
 
             var s = SaveData.Current;
-            var info = UI.Txt(root, $"Zones cleared  <b>{s.cleared}/{Campaign.LevelCount}</b>     Troops  <b>T{s.tier}</b>", 36, Color.white);
-            info.rectTransform.HStretch(0, 50, 560);
+            bool complete = s.cleared >= Campaign.LevelCount;
+            int next = Mathf.Min(s.cleared + 1, Campaign.LevelCount);
+            var level = Campaign.Get(next);
+            string sector = Campaign.SectorNames[(next - 1) / 5].ToUpperInvariant();
+            var mission = UI.Txt(root, complete ? "CAMPAIGN COMPLETE" : $"ZONE {next:00}    /    {sector}", 30,
+                Art.Orange, TextAlignmentOptions.Center, true);
+            mission.characterSpacing = 5;
+            mission.rectTransform.HStretch(0, 46, 476);
+            var place = UI.Title(root, complete ? "Endless Horde" : level.Name, 56, Color.white);
+            place.rectTransform.HStretch(0, 78, 398, 36);
+            place.enableAutoSizing = true; place.fontSizeMin = 36; place.fontSizeMax = 56;
+            place.textWrappingMode = TextWrappingModes.NoWrap;
 
-            var deploy = UI.Btn(root, s.cleared == 0 ? "Deploy" : "Continue", () => { Sfx.I.Play("ui"); GameBoot.I.ShowMap(); }, UI.Style.Primary, 60);
-            deploy.GetComponent<RectTransform>().At(0.5f, 0, 720, 150, 0, 360);
-            var glow = UI.Img(deploy.transform, Art.RoundedBorder, Art.Orange, "glow"); glow.rectTransform.Fill(-10, -10, -10, -10);
-            glow.gameObject.AddComponent<Pulse>();
-
-            var reset = UI.Btn(root, "New Campaign", () =>
+            var deploy = UI.Btn(root, complete ? "Play endless" : level.IsBoss ? "Prepare for boss" : "Prepare march", () =>
             {
                 Sfx.I.Play("ui");
-                ShowResetConfirm(root);
-            }, UI.Style.Ghost, 30);
-            reset.GetComponent<RectTransform>().At(0.5f, 0, 360, 80, 0, 220);
+                Art.RerollStageMap();
+                if (complete) GameBoot.I.ShowEndlessFormation();
+                else GameBoot.I.ShowFormation(next);
+            }, UI.Style.Primary, 50);
+            deploy.GetComponent<RectTransform>().At(0.5f, 0, 832, 144, 0, 222);
+            var glow = UI.Img(deploy.transform, Art.RoundedBorder, Art.Orange, "glow");
+            glow.rectTransform.Fill(-8, -8, -8, -8);
+            glow.gameObject.AddComponent<Pulse>().Amount = 0.012f;
 
-            var brand = UI.Txt(root, "from <b>punchDev Studios</b>", 30, new Color(1, 1, 1, 0.6f));
-            brand.characterSpacing = 3;
-            brand.rectTransform.HStretch(0, 44, 110);
+            var map = UI.Btn(root, "Horde map", () => { Sfx.I.Play("ui"); GameBoot.I.ShowMap(); }, UI.Style.Secondary, 30);
+            map.GetComponent<RectTransform>().At(0.5f, 0, 408, 96, -212, 100);
+            var reset = UI.Btn(root, "New campaign", () => { Sfx.I.Play("ui"); ShowResetConfirm(root); }, UI.Style.Ghost, 27);
+            reset.GetComponent<RectTransform>().At(0.5f, 0, 408, 96, 212, 100);
+            UI.Txt(root, $"punchDev Studios     /     {s.cleared} of {Campaign.LevelCount} zones cleared", 24, Art.TextDim)
+                .rectTransform.HStretch(0, 42, 24);
         }
 
         static void ShowResetConfirm(RectTransform root)
@@ -74,7 +93,7 @@ namespace Ashfall
             var dark = UI.Img(full, Art.White, new Color(0.05f, 0.05f, 0.06f), "dark"); dark.type = Image.Type.Simple; dark.rectTransform.Fill();
 
             // Scrollable node path
-            var scrollRt = UI.Rect(root, "scroll").Fill(0, 0, 0, 230);
+            var scrollRt = UI.Rect(root, "scroll").Fill(0, s.cleared < Campaign.LevelCount ? 198 : 0, 0, 230);
             var scroll = scrollRt.gameObject.AddComponent<ScrollRect>();
             scroll.horizontal = false; scroll.movementType = ScrollRect.MovementType.Elastic; scroll.decelerationRate = 0.12f;
             scrollRt.gameObject.AddComponent<RectMask2D>();
@@ -97,22 +116,6 @@ namespace Ashfall
                 var tr = tile.rectTransform;
                 tr.anchorMin = tr.anchorMax = new Vector2(0.5f, 0); tr.pivot = new Vector2(0.5f, 0.5f);
                 tr.sizeDelta = new Vector2(tileW, tileH + 2); tr.anchoredPosition = new Vector2(0, i * tileH + tileH / 2);
-            }
-
-            // Sector bands: 8 planned regions across 40 zones, each capped by a boss.
-            var sectors = Campaign.SectorNames;
-            for (int k = 0; k < sectors.Length; k++)
-            {
-                float y = k == 0 ? 90 : (Pos(k * 5).y + Pos(k * 5 + 1).y) / 2;
-                var band = UI.Img(content, Art.Gradient, new Color(0, 0, 0, 0.55f), "band"); band.type = Image.Type.Simple;
-                band.rectTransform.anchorMin = new Vector2(0, 0); band.rectTransform.anchorMax = new Vector2(1, 0);
-                band.rectTransform.sizeDelta = new Vector2(0, 90); band.rectTransform.anchoredPosition = new Vector2(0, y);
-                var line = UI.Img(content, Art.White, new Color(1f, 0.56f, 0.16f, 0.45f), "line"); line.type = Image.Type.Simple;
-                line.rectTransform.anchorMin = new Vector2(0, 0); line.rectTransform.anchorMax = new Vector2(1, 0);
-                line.rectTransform.sizeDelta = new Vector2(-80, 3); line.rectTransform.anchoredPosition = new Vector2(0, y - 26);
-                var lbl = UI.Txt(content, $"<color=#ff9a4a>SECTOR {k + 1}</color>  ·  {sectors[k].ToUpperInvariant()}", 30, Color.white, TextAlignmentOptions.Center, true, "sector");
-                lbl.characterSpacing = 8; lbl.outlineWidth = 0.2f; lbl.outlineColor = new Color32(0, 0, 0, 255);
-                var lr = lbl.rectTransform; lr.anchorMin = lr.anchorMax = new Vector2(0.5f, 0); lr.sizeDelta = new Vector2(900, 44); lr.anchoredPosition = new Vector2(0, y + 6);
             }
 
             // The route is a real road: smooth curve through every zone, asphalt with a dashed center line (orange where you've been).
@@ -143,32 +146,67 @@ namespace Ashfall
                 Piece(path[i].p, path[i + 1].p, 8, path[i].seg <= s.cleared ? Art.Orange : new Color(1, 1, 1, 0.4f), 0.6f, "dash");
             }
 
+            // Sector bands: 8 planned regions across 40 zones, each capped by a boss.
+            var sectors = Campaign.SectorNames;
+            for (int k = 0; k < sectors.Length; k++)
+            {
+                float y = k == 0 ? 74 : Pos(k * 5).y + 120;
+                var band = UI.Img(content, Art.White, new Color(0.018f, 0.03f, 0.045f, 0.86f), "band"); band.type = Image.Type.Simple;
+                band.rectTransform.anchorMin = new Vector2(0, 0); band.rectTransform.anchorMax = new Vector2(1, 0);
+                band.rectTransform.sizeDelta = new Vector2(0, 68); band.rectTransform.anchoredPosition = new Vector2(0, y);
+                var line = UI.Img(content, Art.White, new Color(1f, 0.56f, 0.16f, 0.45f), "line"); line.type = Image.Type.Simple;
+                line.rectTransform.anchorMin = new Vector2(0, 0); line.rectTransform.anchorMax = new Vector2(1, 0);
+                line.rectTransform.sizeDelta = new Vector2(-80, 3); line.rectTransform.anchoredPosition = new Vector2(0, y - 26);
+                var lbl = UI.Txt(content, $"<color=#ff9a4a>SECTOR {k + 1}</color>  ·  {sectors[k].ToUpperInvariant()}", 30, Color.white, TextAlignmentOptions.Center, true, "sector");
+                lbl.characterSpacing = 8; lbl.outlineWidth = 0.2f; lbl.outlineColor = new Color32(0, 0, 0, 255);
+                var lr = lbl.rectTransform; lr.anchorMin = lr.anchorMax = new Vector2(0.5f, 0); lr.sizeDelta = new Vector2(900, 44); lr.anchoredPosition = new Vector2(0, y + 6);
+            }
+
             for (int l = 1; l <= Campaign.LevelCount; l++) Node(content, l, Pos(l));
-            float target = Mathf.Clamp01((Pos(Mathf.Min(s.cleared + 1, Campaign.LevelCount)).y - 900) / (height - 2000));
-            scroll.verticalNormalizedPosition = target;
+            // Position the next battle using the actual safe viewport, including on short phones.
+            float viewport = scrollRt.rect.height;
+            float focus = Pos(Mathf.Min(s.cleared + 1, Campaign.LevelCount)).y;
+            scroll.verticalNormalizedPosition = Mathf.Clamp01((focus - viewport * 0.38f) / Mathf.Max(1, height - viewport));
 
             // Top bar
             var bar = UI.Panel(root, Art.Panel, true); bar.rectTransform.HStretch(1, 200, -16, 20);
             var back = UI.Btn(bar.transform, "<", () => { Sfx.I.Play("ui"); GameBoot.I.ShowMenu(); }, UI.Style.Ghost, 50);
             back.GetComponent<RectTransform>().At(0, 0.5f, 110, 110, 20, 0);
-            UI.Title(bar.transform, "Horde Map", 42, Color.white, TextAlignmentOptions.Left).rectTransform.At(0, 1, 360, 56, 150, -20);
+            UI.Title(bar.transform, "Horde Map", 40, Color.white, TextAlignmentOptions.Left).rectTransform.At(0, 1, 310, 80, 148, -16);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             var dev = UI.Btn(bar.transform, s.devUnlock ? "All zones: ON" : "All zones: OFF", () =>
             {
                 s.devUnlock = !s.devUnlock; s.Save(); Sfx.I.Play("ui"); GameBoot.I.ShowMap();
             }, s.devUnlock ? UI.Style.Primary : UI.Style.Ghost, 18);
-            dev.GetComponent<RectTransform>().At(1, 1, 185, 50, -18, -22);
-            float btnRight = -214f;
+            dev.GetComponent<RectTransform>().At(1, 1, 166, 82, -16, -14);
+            float btnRight = -192f;
 #else
             float btnRight = -18f;
 #endif
             string endlessLbl = s.bestEndlessSeconds > 0 ? $"Endless ({s.bestEndlessSeconds}s)" : "Endless";
-            var endless = UI.Btn(bar.transform, endlessLbl, () => { Sfx.I.Play("ui"); GameBoot.I.ShowEndlessFormation(); }, UI.Style.Danger, 19);
-            endless.GetComponent<RectTransform>().At(1, 1, 190, 50, btnRight, -22);
-            var armoryBtn = UI.Btn(bar.transform, $"Armory · {UI.Num(s.scrap)}", () => { Sfx.I.Play("ui"); ShowArmory(); }, UI.Style.Primary, 19);
-            armoryBtn.GetComponent<RectTransform>().At(1, 1, 210, 50, btnRight - 201f, -22);
+            var endless = UI.Btn(bar.transform, endlessLbl, () => { Sfx.I.Play("ui"); GameBoot.I.ShowEndlessFormation(); }, UI.Style.Danger, 24);
+            endless.GetComponent<RectTransform>().At(1, 1, 188, 82, btnRight, -14);
+            var armoryBtn = UI.Btn(bar.transform, $"Armory · {UI.Num(s.scrap)}", () => { Sfx.I.Play("ui"); ShowArmory(); }, UI.Style.Primary, 23);
+            armoryBtn.GetComponent<RectTransform>().At(1, 1, 216, 82, btnRight - 200f, -14);
             var troops = UI.Txt(bar.transform, $"T{s.tier}   Brawler <b>{UI.Num(s.brawler)}</b>   Marksman <b>{UI.Num(s.marksman)}</b>   Rig <b>{UI.Num(s.rig)}</b>   <color=#ffb070>Scrap <b>{UI.Num(s.scrap)}</b></color>", 26, Art.TextDim, TextAlignmentOptions.Left);
-            troops.rectTransform.At(0, 0, 900, 50, 150, 26);
+            troops.rectTransform.At(0, 0, 870, 52, 150, 26);
+            troops.enableAutoSizing = true; troops.fontSizeMin = 18; troops.fontSizeMax = 26;
+            troops.textWrappingMode = TextWrappingModes.NoWrap;
+            if (s.cleared < Campaign.LevelCount)
+            {
+                var next = Campaign.Get(s.cleared + 1);
+                var dock = UI.Panel(root, new Color(0.035f, 0.045f, 0.055f, 0.97f), true);
+                dock.rectTransform.HStretch(0, 168, 16, 20);
+                var caption = next.IsBoss ? "BOSS" : "NEXT ZONE";
+                UI.Label(dock.transform, $"{caption}  /  {next.Level:00}", Art.Orange)
+                    .rectTransform.At(0, 1, 580, 38, 36, -25);
+                var name = UI.Txt(dock.transform, next.Name, 44, Color.white, TextAlignmentOptions.Left, true);
+                name.rectTransform.At(0, 0, 586, 68, 34, 24);
+                name.enableAutoSizing = true; name.fontSizeMin = 26; name.fontSizeMax = 44;
+                name.textWrappingMode = TextWrappingModes.NoWrap;
+                var intel = UI.Btn(dock.transform, "View intel", () => { Sfx.I.Play("ui"); ShowSheet(next); }, UI.Style.Primary, 36);
+                intel.GetComponent<RectTransform>().At(1, 0.5f, 348, 116, -26);
+            }
         }
 
         void Node(RectTransform content, int lvl, Vector2 pos)
@@ -226,9 +264,10 @@ namespace Ashfall
             for (int i = 0; i < def.Enemy.Count; i++)
                 EnemyCard(p.transform, def.Enemy[i], i, def.Enemy.Count, -220);
 
-            UI.Txt(p.transform, "REWARDS (FIRST CLEAR)", 28, Art.Orange, TextAlignmentOptions.Left, true).rectTransform.HStretch(1, 40, -640, 50);
-            string unlock = def.UnlockHeroId;
-            string rw = $"+{def.RewardTroops} of each troop     +{def.RewardHeroXp} hero XP" + (def.RewardTier > SaveData.Current.tier ? $"\nTroop promotion to <color=#ffb070>Tier {def.RewardTier}</color>" : "")
+            var (first, troops, xp) = SaveData.Current.VictoryRewards(def);
+            UI.Txt(p.transform, first ? "FIRST CLEAR" : "REPLAY REWARDS", 28, Art.Orange, TextAlignmentOptions.Left, true).rectTransform.HStretch(1, 40, -640, 50);
+            string unlock = first ? def.UnlockHeroId : null;
+            string rw = $"+{troops} of each troop     +{xp} hero XP" + (first && def.RewardTier > SaveData.Current.tier ? $"\nTroop promotion to <color=#ffb070>Tier {def.RewardTier}</color>" : "")
                 + (unlock != null && !SaveData.Current.Has(unlock) ? $"\nNew hero: <color=#ffb070>{Db.Heroes[unlock].Name}</color>" : "");
             UI.Txt(p.transform, rw, 32, Color.white, TextAlignmentOptions.TopLeft).rectTransform.HStretch(1, 140, -690, 50);
 
@@ -319,6 +358,7 @@ namespace Ashfall
         readonly List<System.Action> _refreshers = new List<System.Action>();
         TextMeshProUGUI _power, _verdict;
         Image _ratioFill;
+        Button _march;
 
         public void Init(int level) { _endless = false; _level = Campaign.Get(level); Build(); }
         public void InitEndless()
@@ -381,15 +421,15 @@ namespace Ashfall
             var rbg = UI.Img(bottom.transform, Art.Rounded, new Color(0, 0, 0, 0.6f), "ratio"); rbg.rectTransform.At(0, 0, 540, 12, 32, 40);
             _ratioFill = UI.Img(rbg.transform, Art.White, UI.Good, "fill"); _ratioFill.type = Image.Type.Filled; _ratioFill.fillMethod = Image.FillMethod.Horizontal; _ratioFill.rectTransform.Fill(2, 2, 2, 2);
             _verdict = UI.Txt(bottom.transform, "", 22, Color.white, TextAlignmentOptions.Left, true); _verdict.rectTransform.At(0, 0, 540, 28, 32, 58);
-            var march = UI.Btn(bottom.transform, _endless ? "Survive!" : "March!", () =>
+            _march = UI.Btn(bottom.transform, _endless ? "Survive!" : "March!", () =>
             {
                 if (s.BuildMarch().Count == 0) return;
                 s.Save(); Sfx.I.Play("ui");
                 if (_endless) GameBoot.I.ShowEndlessBattle();
                 else GameBoot.I.ShowBattle(_level.Level);
             }, _endless ? UI.Style.Danger : UI.Style.Primary, 54);
-            march.GetComponent<RectTransform>().At(1, 0.5f, 400, 140, -28, 0);
-            var marchGlow = UI.Img(march.transform, Art.RoundedBorder, Art.Orange, "glow"); marchGlow.rectTransform.Fill(-8, -8, -8, -8);
+            _march.GetComponent<RectTransform>().At(1, 0.5f, 400, 140, -28, 0);
+            var marchGlow = UI.Img(_march.transform, Art.RoundedBorder, Art.Orange, "glow"); marchGlow.rectTransform.Fill(-8, -8, -8, -8);
             marchGlow.gameObject.AddComponent<Pulse>().Amount = 0.03f;
             Refresh();
         }
@@ -409,9 +449,66 @@ namespace Ashfall
             var vc = ratio > 1.4f ? UI.Good : ratio > 0.95f ? new Color(1f, 0.7f, 0.44f) : UI.Bad;
             string vt = ratio > 1.4f ? "FAVORABLE" : ratio > 0.95f ? "EVEN FIGHT" : "RISKY";
             _power.text = $"{UI.Num(p)} <size=55%><color=#8a9096>vs {UI.Num(ep)}</color></size>";
-            _verdict.text = $"<color=#{ColorUtility.ToHtmlStringRGB(vc)}>{vt}</color>";
+            _march.interactable = s.slots.Any(slot => slot.count > 0);
+            _verdict.text = !_march.interactable ? "ASSIGN TROOPS TO MARCH" : $"<color=#{ColorUtility.ToHtmlStringRGB(vc)}>{vt}</color>";
             _ratioFill.color = vc;
             _ratioFill.fillAmount = Mathf.Clamp01(ratio / 2f);
+        }
+
+        void ShowHeroes(int slot)
+        {
+            Sfx.I.Play("ui");
+            var s = SaveData.Current;
+            var dim = UI.Img(GameBoot.I.UiRoot, Art.White, new Color(0, 0, 0, 0.78f), "heroPicker");
+            dim.rectTransform.Fill();
+            void Close() { dim.gameObject.SetActive(false); Destroy(dim.gameObject); }
+            UI.Clickable(dim, Close, false);
+            int rows = (s.heroes.Count + 1) / 2;
+            var sheet = UI.Panel(dim.transform, new Color(0.06f, 0.07f, 0.08f, 1), true);
+            sheet.rectTransform.At(0.5f, 0.5f, 1020, 300 + rows * 255);
+            sheet.raycastTarget = true;
+            sheet.gameObject.AddComponent<Button>().transition = Selectable.Transition.None;
+            var unit = Db.Units[s.slots[slot].unitId];
+            UI.Title(sheet.transform, SaveData.SlotNames[slot], 44, Art.Orange, TextAlignmentOptions.Left)
+                .rectTransform.At(0, 1, 940, 54, 36, -24);
+            UI.Txt(sheet.transform, $"Choose a hero for your {unit.Name} squad", 30, Color.white, TextAlignmentOptions.Left)
+                .rectTransform.At(0, 1, 940, 44, 36, -80);
+
+            void Select(string id)
+            {
+                if (s.AssignHero(slot, id)) { Sfx.I.Play("ui"); Refresh(); }
+                Close();
+            }
+            for (int i = 0; i < s.heroes.Count; i++)
+            {
+                var hero = Db.Heroes[s.heroes[i].id];
+                int owner = System.Array.FindIndex(s.slots, x => x.heroId == hero.Id);
+                bool selected = owner == slot;
+                var card = UI.Panel(sheet.transform, selected ? UI.Selected : Art.PanelLight, out var border);
+                card.name = "pick_" + hero.Id;
+                border.color = selected ? Art.Orange : UI.Hairline;
+                card.rectTransform.At(0, 1, 470, 236, 30 + i % 2 * 490, -140 - i / 2 * 255);
+                UI.Pic(card.transform, Art.HeroPortrait(hero.Id)).rectTransform.At(0, 0.5f, 160, 208, 12);
+                void Line(string value, int offset, float size, Color color)
+                {
+                    var label = UI.Txt(card.transform, value, size, color, TextAlignmentOptions.Left, true);
+                    label.rectTransform.At(0, 1, 272, 44, 184, -offset);
+                    label.enableAutoSizing = true; label.fontSizeMin = 16; label.fontSizeMax = size;
+                    label.textWrappingMode = TextWrappingModes.NoWrap;
+                }
+                Line(hero.Name, 18, 30, Color.white);
+                Line($"Lv {s.HeroLevel(hero.Id)}   /   {hero.UltName}", 66, 24, Art.TextDim);
+                Line(MarchModifiers.DescribePassive(hero, unit.Class), 110, 23, hero.Affinity == unit.Class ? UI.Good : Color.white);
+                string action = owner < 0 ? "Assign" : selected ? "Assigned" :
+                    (s.slots[slot].heroId == null ? "Move from " : "Swap with ") + SaveData.SlotNames[owner];
+                Line(action, 172, 26, Art.Orange);
+                UI.Clickable(card, () => Select(hero.Id));
+            }
+            var remove = UI.Btn(sheet.transform, "Unassign", () => Select(null), UI.Style.Ghost, 32);
+            remove.GetComponent<RectTransform>().At(0, 0, 470, 104, 30, 30);
+            remove.interactable = s.slots[slot].heroId != null;
+            var cancel = UI.Btn(sheet.transform, "Cancel", Close, UI.Style.Secondary, 32);
+            cancel.GetComponent<RectTransform>().At(1, 0, 470, 104, -30, 30);
         }
 
         void SlotCard(RectTransform root, int idx, float y)
@@ -423,8 +520,10 @@ namespace Ashfall
             var matchup = UI.Pill(card.transform, UI.Good, out var matchBg, out var matchBorder, 19);
             matchBg.rectTransform.At(1, 1, 420, 36, -24, -16);
 
-            // Hero (tap to cycle)
-            var heroFrame = UI.Panel(card.transform, UI.Chip, out var heroBorder); heroFrame.rectTransform.At(0, 1, 236, 352, 24, -60);
+            // Hero assignment
+            var heroFrame = UI.Panel(card.transform, UI.Chip, out var heroBorder);
+            heroFrame.name = $"heroSlot{idx}";
+            heroFrame.rectTransform.At(0, 1, 236, 352, 24, -60);
             var heroPic = UI.Pic(heroFrame.transform, null, "hero"); heroPic.preserveAspect = false; heroPic.rectTransform.At(0.5f, 1, 220, 250, 0, -8);
             var heroEmpty = UI.Txt(heroFrame.transform, "+\n<size=40%>ASSIGN\nHERO</size>", 72, new Color(1, 1, 1, 0.35f), TextAlignmentOptions.Center, true); heroEmpty.rectTransform.At(0.5f, 1, 220, 250, 0, -8);
             var heroName = UI.Txt(heroFrame.transform, "", 24, Color.white, TextAlignmentOptions.Center, true); heroName.rectTransform.At(0.5f, 0, 224, 30, 0, 66);
@@ -433,14 +532,7 @@ namespace Ashfall
             heroSub.textWrappingMode = TextWrappingModes.NoWrap; heroSub.enableAutoSizing = true; heroSub.fontSizeMin = 12; heroSub.fontSizeMax = 18;
             var heroPassive = UI.Txt(heroFrame.transform, "", 16, Art.TextDim, TextAlignmentOptions.Center, true); heroPassive.rectTransform.At(0.5f, 0, 224, 24, 0, 12);
             heroPassive.textWrappingMode = TextWrappingModes.NoWrap; heroPassive.enableAutoSizing = true; heroPassive.fontSizeMin = 11; heroPassive.fontSizeMax = 16;
-            UI.Clickable(heroFrame, () =>
-            {
-                var opts = new List<string> { null };
-                opts.AddRange(s.heroes.Select(h => h.id).Where(h => !s.slots.Where((sl, j) => j != idx).Any(sl => sl.heroId == h)));
-                int cur = opts.IndexOf(s.slots[idx].heroId);
-                s.slots[idx].heroId = opts[(cur + 1) % opts.Count];
-                Sfx.I.Play("ui"); Refresh();
-            });
+            UI.Clickable(heroFrame, () => ShowHeroes(idx));
 
             // Troop type
             const float colX = 280, colW = 1032 - 280 - 24;

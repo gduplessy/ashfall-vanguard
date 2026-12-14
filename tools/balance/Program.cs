@@ -12,10 +12,7 @@ for (int L = 1; L <= Campaign.LevelCount; L++)
     foreach (int up in priority)
         while (state.TryBuyUpgrade(up)) { }
 
-    // Fill all 3 slots up to capacity
-    for (int i = 0; i < 3; i++)
-        state.slots[i].count = Math.Min(state.Capacity, state.Available(state.slots[i].unitId, i));
-
+    // March with the saved formation, as a player would without pressing Max between zones.
     var march = state.BuildMarch();
     var armory = state.GetArmoryBonuses();
     var laneStats = MarchModifiers.ForLane(march);
