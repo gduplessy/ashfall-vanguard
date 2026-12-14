@@ -16,6 +16,12 @@ Use a fresh reviewer for each comparison. The builder should see the verdict and
 
 Both reference windows came from promotional footage. The arena montage includes cuts. These reviews measure visible action in short samples. They cannot establish live input latency, audio quality, thermal load or sustained device performance. Reference media stays out of the game and repository.
 
+## Full battles
+
+Run `tools/preview.ps1 -Capture full-battles -FullRun` with a new capture name. The first 450 frames of each mode are encoded as usual. Steering continues beyond the preview window. The player captures one still every five seconds after the opening and waits up to 120 seconds of replay time per battle for a report. A loss also counts as a completed fight. Review `result-lane.jpg` and `result-arena.jpg` for the actual outcomes. This trace takes Zone 5 directly after Zone 1 and does not model a typical campaign loadout.
+
+The separate `victory.jpg`, `nextZone.jpg`, `ratedMap.jpg` and `defeat.jpg` screens use isolated sample outcomes to check layout and button routing. They are separate from the gameplay results. A fixed 30 Hz recording cannot measure phone frame rate.
+
 ## Regression checks
 
 - Check the opening crew rescue on both sides (odd and even campaign zones). Collecting it grants three soldiers once. Passing it costs nothing. In both cases the hint should switch to gate selection.

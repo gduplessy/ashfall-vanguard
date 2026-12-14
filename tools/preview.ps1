@@ -2,6 +2,7 @@
 param(
     [ValidatePattern('^[A-Za-z0-9_-]+$')][string]$Capture,
     [switch]$SkipBuild,
+    [switch]$FullRun,
     [string]$UnityExe = $env:UNITY_EXE,
     [ValidateSet(864,960,1066)][int]$Height = 960
 )
@@ -10,6 +11,7 @@ $root = Split-Path -Parent $PSScriptRoot
 $player = Join-Path $root 'Builds\Preview\Vanguard.exe'
 $logDir = Join-Path $root 'logs'
 New-Item -ItemType Directory -Force $logDir | Out-Null
+if ($FullRun -and !$Capture) { throw '-FullRun requires a capture name' }
 if (!$SkipBuild) {
     if (!$UnityExe) { $UnityExe = 'C:\Program Files\Unity\Hub\Editor\6000.6.0f1\Editor\Unity.exe' }
     $log = Join-Path $logDir 'preview-build.log'
@@ -25,6 +27,7 @@ if ($Capture) {
     New-Item -ItemType Directory $dir | Out-Null
 }
 $prior = $env:ASHFALL_CAPTURE
+$priorFull = $env:ASHFALL_FULL_RUN
 try {
     if (!$Capture) {
         $env:ASHFALL_CAPTURE = $null
@@ -32,13 +35,25 @@ try {
         return
     }
     $env:ASHFALL_CAPTURE = $dir
+    $env:ASHFALL_FULL_RUN = if ($FullRun) { "1" } else { $null }
     $p = Start-Process -FilePath $player -WindowStyle Hidden -PassThru -ArgumentList "-batchmode $arguments -logFile `"$dir\player.log`""
 } finally {
     $env:ASHFALL_CAPTURE = $prior
+    $env:ASHFALL_FULL_RUN = $priorFull
 }
-if (!$p.WaitForExit(150000)) { $p.Kill(); throw "Capture timeout. See $dir\player.log" }
+$timeout = if ($FullRun) { 480000 } else { 150000 }
+if (!$p.WaitForExit($timeout)) { $p.Kill(); throw "Capture timeout. See $dir\player.log" }
 if ($p.ExitCode -ne 0 -or (Select-String -LiteralPath "$dir\player.log" -Pattern 'Exception:|Shader error|Failed to load')) {
     throw "Player error. See $dir\player.log"
+}
+
+$screens = @('menu', 'map', 'formation', 'heroes', 'victory', 'nextZone', 'ratedMap', 'defeat')
+if ($FullRun) { $screens += @('result-lane', 'result-arena') }
+foreach ($screen in $screens) {
+    $still = Join-Path $dir "$screen.jpg"
+    if (!(Test-Path -LiteralPath $still -PathType Leaf) -or (Get-Item -LiteralPath $still).Length -eq 0) {
+        throw "Missing replay screen $screen"
+    }
 }
 
 # Decode the staged MP4. Drop frames with >=99% near-black pixels and count without duplicating gaps.

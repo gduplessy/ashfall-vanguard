@@ -86,27 +86,40 @@ namespace Ashfall
             Press("pick_vex");
             yield return end;
 
+            bool fullRun = System.Environment.GetEnvironmentVariable("ASHFALL_FULL_RUN") == "1";
             foreach (int zone in new[] { 1, 5 })
             {
                 bool lane = zone == 1;
                 string mode = lane ? "lane" : "arena";
                 Random.InitState(20261213);
                 boot.ShowBattle(zone);
-                for (int i = 0; i < 450; i++)
+                bool settled = false;
+                for (int i = 0; i < (fullRun ? 3600 : 450); i++)
                 {
                     float t = i / 30f;
                     Vector2 p = lane
                         ? new Vector2(t < 2f ? 0.5f - 0.19f * Mathf.Sin(Mathf.Clamp01((t - 0.2f) / 1.8f) * Mathf.PI) : 0.5f + 0.26f * Mathf.Sin((t - 2) * 1.15f), 0.29f + 0.04f * Mathf.Sin(t))
                         : new Vector2(Mathf.Lerp(0.25f, 0.58f, (t - 3.2f) * 1.5f), 0.30f);
                     var state = new MouseState { position = new Vector2(p.x * frame.width, p.y * frame.height) };
-                    bool pressed = lane ? i >= 6 && i < 420 : i >= 96 && i < 118;
+                    bool pressed = lane ? i >= 6 && i < (fullRun ? 3000 : 420) : i >= 96 && i < 118;
                     InputSystem.QueueStateEvent(mouse, state.WithButton(MouseButton.Left, pressed));
                     yield return end;
-                    Snapshot(mode + i.ToString("D4"));
+                    if (i < 450) Snapshot(mode + i.ToString("D4"));
+                    if (!fullRun || i < 450 || i % 15 != 0) continue;
+                    if (i % 150 == 0) Snapshot("long-" + mode + "-" + i.ToString("D4"));
+                    if (!Object.FindFirstObjectByType<ReportScreen>()) continue;
+                    for (int j = 0; j < 15; j++) yield return end;
+                    Snapshot("result-" + mode);
+                    Debug.Log("Settlement " + mode + " at frame " + i);
+                    settled = true;
+                    break;
                 }
+                if (fullRun && !settled)
+                    throw new System.InvalidOperationException("No report within 120 seconds for " + mode);
             }
             // Isolated report fixtures exercise the normal settlement and navigation code.
             // This capture uses an in-memory save, never the player's campaign.
+            SaveData.Load();
             var firstZone = Ashfall.Sim.Campaign.Get(1);
             var result = new Ashfall.Sim.BattleResult { Winner = Ashfall.Sim.Side.Player, Rounds = 73, Stars = 3 };
             foreach (var squad in SaveData.Current.BuildMarch())
