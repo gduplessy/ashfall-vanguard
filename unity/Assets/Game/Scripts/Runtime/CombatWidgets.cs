@@ -37,7 +37,11 @@ namespace Ashfall
         public BattleBanner(Transform full, float fontSize = 110f)
         {
             _banner = UI.Title(full, "", fontSize, Art.Orange);
-            _banner.rectTransform.HStretch(0.58f, 200);
+            _banner.rectTransform.HStretch(0.58f, 200, 0, 88);
+            _banner.enableAutoSizing = true;
+            _banner.fontSizeMin = 30;
+            _banner.fontSizeMax = fontSize;
+            _banner.textWrappingMode = TextWrappingModes.NoWrap;
             UI.SubCanvas(_banner.rectTransform, raycast: false);
             _banner.fontStyle = FontStyles.Bold | FontStyles.Italic;
             _banner.gameObject.SetActive(false);
@@ -54,7 +58,7 @@ namespace Ashfall
             {
                 t += Time.deltaTime;
                 float k = t / time;
-                _banner.rectTransform.localScale = Vector3.one * (k < 0.15f ? Mathf.Lerp(2f, 1f, k / 0.15f) : 1f + (k - 0.15f) * 0.05f);
+                _banner.rectTransform.localScale = Vector3.one * (k < 0.15f ? Mathf.Lerp(1.12f, 1f, k / 0.15f) : 1f + (k - 0.15f) * 0.05f);
                 _banner.alpha = k < 0.1f ? k / 0.1f : k > 0.85f ? (1 - k) / 0.15f : 1;
                 yield return null;
             }

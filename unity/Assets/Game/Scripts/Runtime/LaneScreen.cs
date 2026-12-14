@@ -2291,8 +2291,7 @@ namespace Ashfall
 
             float strikeCd = Mathf.Max(12f, 28f - _armory.AirstrikeCooldownReduction);
             _strike = new AirstrikeButton(root, 100, strikeCd, () => StartCoroutine(AirstrikeRoutine()));
-            _combo = new ComboCounter(root);
-            _combo.OnMilestone = (msg, col) => StartCoroutine(BannerRoutine(msg, col, 0.9f));
+            _combo = new ComboCounter(root, boostsFireRate: true);
 
             var hint = UI.Txt(root, _endless ? "DRAG TO STEER" : "DRAG TO RESCUE THE CREW", 28, new Color(1, 1, 1, 0.8f), TextAlignmentOptions.Center, true);
             hint.rectTransform.At(0.5f, 0, 660, 44, -65, 304); hint.characterSpacing = 3;
