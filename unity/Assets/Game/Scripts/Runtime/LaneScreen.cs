@@ -98,7 +98,7 @@ namespace Ashfall
             public int Value;
             public float Acc, X0, X1, Emphasis;
         }
-        class Gate { public Transform T; public GateHalf L, R; public bool Used; }
+        class Gate { public Transform T, Posts; public GateHalf L, R; public bool Used; }
         class Bullet { public Transform T; public SpriteRenderer Sr; public Vector2 Pos, Vel; public float Dmg, Life; public int Pierce; public float Splash, Knockback; public bool Active; public HashSet<object> Hit = new HashSet<object>(); }
         class Spit { public Vector2 From, To; public float T, Dur; public bool Done; }
 
@@ -136,7 +136,7 @@ namespace Ashfall
         int _slotCount = -1;
         float _firewallY;
         float _soldiers, _startSoldiers, _peak;
-        float _nextCritLabel;
+        float _nextCritLabel, _lossWindow, _pendingLoss;
         Transform _squadHalo;
         int _weapon, _weaponTierSpawned;
         float _fireRate = 1, _damage = 1, _range = 1, _armor = 0, _baseDmg = 1;
@@ -263,7 +263,7 @@ namespace Ashfall
             halo.sprite = Art.Ring;
             halo.sharedMaterial = Art.Additive;
             halo.sortingOrder = -27999;
-            halo.color = new Color(0.04f, 0.76f, 1f, 0.6f);
+            halo.color = new Color(0.05f, 0.66f, 1f, 0.43f);
 
             for (int i = 0; i < MaxFigures; i++)
             {
@@ -609,7 +609,28 @@ namespace Ashfall
             }
             g.L = MakeHalf(go.transform, -RoadHalf, 0, a.Item1, a.Item2);
             g.R = MakeHalf(go.transform, 0, RoadHalf, b.Item1, b.Item2);
+            g.Posts = AddGatePosts(go.transform, Art.Get("prop_gate_post"));
             _gates.Add(g);
+        }
+
+        // The pylon is a single offline Blender render shared by all three lane markers.
+        static Transform AddGatePosts(Transform parent, Sprite art)
+        {
+            if (!art) return null;
+            var group = new GameObject("gate supports").transform;
+            group.SetParent(parent, false);
+            float scale = 1.86f / art.bounds.size.y;
+            for (int side = -1; side <= 1; side++)
+            {
+                var post = new GameObject("gate post").AddComponent<SpriteRenderer>();
+                post.transform.SetParent(group, false);
+                post.sprite = art;
+                post.sharedMaterial = Art.Unlit;
+                post.sortingOrder = 30101;
+                post.transform.localPosition = new Vector3(side * RoadHalf, -0.96f, 0);
+                post.transform.localScale = Vector3.one * scale;
+            }
+            return group;
         }
 
         GateHalf MakeHalf(Transform parent, float x0, float x1, char op, int value)
@@ -710,6 +731,14 @@ namespace Ashfall
             TickDyingZombies(dt);
             if (_over) { UpdateHud(); _dragging = false; _steerFingerId = -1; return; }
             _time += dt;
+            if (_pendingLoss > 0 && (_lossWindow -= dt) <= 0)
+            {
+                // Keep the centre free for gate rewards when several enemies hit together.
+                float side = _squadX > 0 ? -1f : 1f;
+                var lossAt = SquadPos + new Vector2(side * (CrowdRadius + 0.25f), 0.7f);
+                Fx.I.Number(lossAt, $"-{Mathf.Max(1, Mathf.RoundToInt(_pendingLoss))}", Art.Red, 0.88f);
+                _pendingLoss = 0;
+            }
             _surge = Mathf.Max(0f, _surge - dt);
             float pace = ScrollSpeed + (_endless ? 0f : 0.65f * Mathf.Clamp01((12f - _time) / 4f));
             float scroll = (_bossSpawned && _boss != null && _boss.Hp > 0 && _boss.T.position.y <= 3.6f)
@@ -902,15 +931,16 @@ namespace Ashfall
             bool initial = _slotCount < 0;
             if (visible != _slotCount) ArrangeRanks(visible);
             float curb = Mathf.Abs(_squadX) / (RoadHalf - 0.6f);
-            float width = 1f - 0.2f * curb;
+            // A gate payoff spreads the new ranks out before they settle back into formation.
+            float width = (1f - 0.22f * curb) * (1f + 0.22f * _surge);
             float center = _squadX * (1f - 0.12f * curb);
-            float diameter = Mathf.Clamp(CrowdRadius * 2.75f, 2.1f, 7.5f);
+            float diameter = Mathf.Clamp(CrowdRadius * 2.55f, 2.1f, 7.15f);
             _squadHalo.position = new Vector3(center, _squadY - 0.08f, 0);
             _squadHalo.localScale = new Vector3(diameter * width, diameter * 0.72f, 1f);
             float stride = Time.time * 10f;
-            float angle = -_bank * 11f;
+            float angle = -_bank * 16f;
             float frontFollow = 1f - Mathf.Exp(-dt * 31f);
-            float rearFollow = 1f - Mathf.Exp(-dt * 14f);
+            float rearFollow = 1f - Mathf.Exp(-dt * 8.5f);
             for (int i = 0; i < MaxFigures; i++)
             {
                 var sr = _figs[i];
@@ -926,7 +956,7 @@ namespace Ashfall
                 }
                 Vector2 slot = _slots[i];
                 float depth = Mathf.Clamp01(0.5f - slot.y * 0.3f);
-                var target = new Vector2(center + slot.x * width - _bank * depth * 0.26f, _squadY + slot.y);
+                var target = new Vector2(center + slot.x * width - _bank * depth * 0.49f, _squadY + slot.y);
                 if (!sr.gameObject.activeSelf)
                 {
                     sr.gameObject.SetActive(true);
@@ -940,7 +970,7 @@ namespace Ashfall
                     float sw = sr.sprite.bounds.size.x * 1.12f;
                     _figShadows[i].transform.localScale = new Vector3(sw, sw * 0.45f, 1);
                     // Reinforcements fan out from behind the formation instead of popping into place.
-                    _figPos[i] = initial ? target : new Vector2(center + slot.x * 0.3f, _squadY - 2.6f);
+                    _figPos[i] = initial ? target : new Vector2(center + slot.x * 0.16f, _squadY - 1.7f);
                 }
                 var cur = Vector2.Lerp(_figPos[i], target, Mathf.Lerp(frontFollow, rearFollow, depth));
                 _figPos[i] = cur;
@@ -1506,7 +1536,8 @@ namespace Ashfall
             if (_shieldT > 0) { Fx.I.Ring(at, new Color(0.4f, 0.7f, 1f), 0.4f, 1.6f, 0.3f); return; }
             n *= 1 - _armor;
             _soldiers = Mathf.Max(0f, _soldiers - n);
-            Fx.I.Number(new Vector3(_squadX, _squadY + 1.6f), $"-{Mathf.Max(1, Mathf.RoundToInt(n))}", Art.Red, 1.1f);
+            if (_pendingLoss <= 0) _lossWindow = 0.22f;
+            _pendingLoss += n;
             Sfx.I.Play("hit", 0.5f, 0.2f, 0.04f);
         }
 
@@ -1757,6 +1788,7 @@ namespace Ashfall
                 if (!g.Used && g.T.position.y <= _squadY + 0.3f)
                 {
                     g.Used = true;
+                    if (g.Posts) g.Posts.gameObject.SetActive(false);
                     var h = _squadX < 0 ? g.L : g.R;
                     float before = _soldiers;
                     if (h.Op == 'F') { _frenzyT = Mathf.Max(_frenzyT, h.Value); }
@@ -1774,7 +1806,8 @@ namespace Ashfall
                         Fx.I.Sparks(new Vector2(h.X1 - 0.12f, _squadY), 7, ringCol);
                         int added = Mathf.CeilToInt(_soldiers) - Mathf.CeilToInt(before);
                         string outcome = added > 0 ? $"+{added}" : h.Op == 'F' || h.Op == 'S' ? h.Text.text : "MAX";
-                        Fx.I.Number(SquadPos + Vector2.up * 2.4f, outcome, ringCol, 1.45f);
+                        var payoff = new Vector2(Mathf.Clamp(_squadX, -2.15f, 2.15f), _squadY + 3.2f);
+                        Fx.I.Number(payoff, outcome, new Color(0.48f, 1f, 0.87f), 1.6f);
                     }
                     Sfx.I.Play(good ? "ult" : "hit", 0.6f, 0.05f);
                     h.Panel.color = new Color(1, 1, 1, 0.55f);
@@ -2104,7 +2137,7 @@ namespace Ashfall
 
             float strikeCd = Mathf.Max(12f, 28f - _armory.AirstrikeCooldownReduction);
             _strike = new AirstrikeButton(root, 100, strikeCd, () => StartCoroutine(AirstrikeRoutine()));
-            _combo = new ComboCounter(root);
+            _combo = new ComboCounter(root) { Compact = true };
             _combo.OnMilestone = (msg, col) => StartCoroutine(BannerRoutine(msg, col, 0.9f));
 
             var hint = UI.Txt(root, _endless ? "DRAG TO STEER" : "DRAG TO CHOOSE A GATE", 28, new Color(1, 1, 1, 0.8f), TextAlignmentOptions.Center, true);
@@ -2122,7 +2155,7 @@ namespace Ashfall
         {
             if (_progress == null) return;
             // Fade the readout while a gate passes behind it, including on short phones.
-            float opacity = 1f;
+            float opacity = _endless || _weapon != 0 ? 1f : Mathf.InverseLerp(4.5f, 5f, _time);
             foreach (var gate in _gates)
             {
                 if (gate.Used) continue;

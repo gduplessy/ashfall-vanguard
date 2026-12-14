@@ -11,6 +11,7 @@ namespace Ashfall
     public class ComboCounter
     {
         public int Count { get; private set; }
+        public bool Compact { get; set; }
         public int Best { get; private set; }
         /// <summary>Reward multiplier: +2.5% per chained kill, capped at x2.</summary>
         public float Mult => 1f + Mathf.Min(Count, 40) * 0.025f;
@@ -109,7 +110,7 @@ namespace Ashfall
             _timer.color = _left < 0.8f ? Art.Red : col;
             _pop = Mathf.Max(0, _pop - dt * 5);
             float shake = _left < 0.8f ? Mathf.Sin(Time.time * 40) * 0.03f : 0;
-            _rt.localScale = Vector3.one * (1 + _pop * 0.18f);
+            _rt.localScale = Vector3.one * ((Compact ? 0.68f : 1f) * (1 + _pop * 0.18f));
             _rt.localRotation = Quaternion.Euler(0, 0, 4 + shake * 60);
         }
     }
