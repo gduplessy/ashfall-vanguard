@@ -105,6 +105,37 @@ namespace Ashfall
                     Snapshot(mode + i.ToString("D4"));
                 }
             }
+            // Isolated report fixtures exercise the normal settlement and navigation code.
+            // This capture uses an in-memory save, never the player's campaign.
+            var firstZone = Ashfall.Sim.Campaign.Get(1);
+            var result = new Ashfall.Sim.BattleResult { Winner = Ashfall.Sim.Side.Player, Rounds = 73, Stars = 3 };
+            foreach (var squad in SaveData.Current.BuildMarch())
+                result.Squads.Add(new Ashfall.Sim.SquadResult
+                {
+                    Side = Ashfall.Sim.Side.Player, UnitId = squad.UnitId, HeroId = squad.HeroId, Tier = squad.Tier,
+                    Initial = squad.Count, Survivors = squad.Count - 8, Wounded = 6, Dead = 2
+                });
+            result.Squads.Add(new Ashfall.Sim.SquadResult { Side = Ashfall.Sim.Side.Enemy, UnitId = "shambler", Dead = 84 });
+            SaveData.Current.RecordZoneWin(1, 73, 21, 1f, false);
+            var notes = SaveData.Current.Apply(result, firstZone);
+            notes.Insert(0, "NEW BEST!   Finished with 48 soldiers · 84 kills · Rifle");
+            boot.ShowReport(result, firstZone, notes);
+            for (int i = 0; i < 8; i++) yield return end;
+            Snapshot("victory");
+            Press("nextZone");
+            for (int i = 0; i < 8; i++) yield return end;
+            Snapshot("nextZone");
+            boot.ShowMap();
+            for (int i = 0; i < 8; i++) yield return end;
+            Snapshot("ratedMap");
+            var nextZone = Ashfall.Sim.Campaign.Get(2);
+            var loss = new Ashfall.Sim.BattleResult { Winner = Ashfall.Sim.Side.Enemy, Rounds = 45 };
+            loss.Squads.AddRange(result.Squads);
+            var defeat = SaveData.Current.Apply(loss, nextZone);
+            defeat.Insert(0, "Finished with 0 soldiers (peak 42) · 84 kills · best combo x14 · Trench Shotgun");
+            boot.ShowReport(loss, nextZone, defeat);
+            for (int i = 0; i < 8; i++) yield return end;
+            Snapshot("defeat");
             boot.Cam.targetTexture = null;
             target.Release();
             Destroy(target);

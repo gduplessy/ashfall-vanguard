@@ -238,11 +238,14 @@ namespace Ashfall
             if (cleared)
             {
                 var rec = s.GetRecord(lvl);
-                string starStr = rec != null && rec.stars > 0
-                    ? $"<color=#ffd24d>{new string('★', rec.stars)}</color><color=#555a60>{new string('☆', 3 - rec.stars)}</color>"
-                    : "CLEARED";
-                var ck = UI.Txt(ring.transform, starStr, rec != null && rec.stars > 0 ? 28 : 22, Art.Teal, TextAlignmentOptions.Center, true);
-                ck.rectTransform.At(0.5f, 1, 220, 34, 0, 32);
+                if (rec != null && rec.stars > 0)
+                {
+                    var band = UI.Panel(ring.transform, Art.Panel);
+                    band.rectTransform.At(0.5f, 1, 138, 42, 0, 30);
+                    UI.Rating(band.transform, rec.stars, 36).Fill();
+                }
+                else UI.Txt(ring.transform, "CLEARED", 22, Art.Teal, TextAlignmentOptions.Center, true)
+                    .rectTransform.At(0.5f, 1, 220, 34, 0, 32);
             }
             if (!locked) UI.Clickable(ring, () => { Sfx.I.Play("ui"); ShowSheet(def); });
         }
@@ -626,74 +629,187 @@ namespace Ashfall
     {
         public void Init(BattleResult r, LevelDef level, List<string> notes)
         {
-            var full = GameBoot.I.UiFull; var root = GameBoot.I.UiRoot;
+            var root = GameBoot.I.UiRoot;
             bool won = r.Winner == Side.Player;
-            UI.Background(full, Art.StageMap(level.Background), new Color(0.25f, 0.25f, 0.28f));
-            var glow = UI.Img(full, Art.Glow, won ? Art.Orange : Art.Red, "glow"); glow.rectTransform.HStretch(1, 900, 200); glow.color = new Color(glow.color.r, glow.color.g, glow.color.b, 0.35f);
+            bool advance = won && !r.Endless && r.NextZone > 0;
+            Color accent = won ? Art.Orange : Art.Red;
+            UI.Background(GameBoot.I.UiFull, Art.Get("keyart"), new Color(0.54f, 0.54f, 0.58f));
+            UI.BottomShade(GameBoot.I.UiFull, 2100, 0.85f);
+            string duration = $"{r.Rounds / 60}:{r.Rounds % 60:00}";
+            string zone = r.Endless ? "ENDLESS HORDE" : $"ZONE {level.Level}   /   {level.Name.ToUpperInvariant()}";
+            UI.Txt(root, zone + "    ·    " + duration, 33, Color.white, TextAlignmentOptions.Center, true)
+                .rectTransform.HStretch(1, 52, -26);
+            var title = UI.Title(root, r.Endless ? "Survived" : won ? "Victory" : "Defeat", 112, accent);
+            title.fontStyle = FontStyles.Bold | FontStyles.Italic;
+            title.rectTransform.HStretch(1, 140, -72);
+            if (r.Stars > 0) UI.Rating(root, r.Stars, 80).At(0.5f, 1, 300, 86, 0, -210);
+            float header = r.Stars > 0 ? 322 : 238;
 
-            var title = UI.Title(root, won ? "Victory" : "Defeat", 140, won ? Art.Orange : Art.Red);
-            title.rectTransform.HStretch(1, 170, -60); title.fontStyle = FontStyles.Bold | FontStyles.Italic;
-            string dur = r.Rounds >= 60 ? $"{r.Rounds / 60}:{r.Rounds % 60:00}" : $"{r.Rounds}s";
-            UI.Txt(root, $"{level.Name}  ·  {dur}", 34, Art.TextDim).rectTransform.HStretch(1, 50, -230);
-
-            // Scrollable report body between header and bottom buttons
-            var scrollRt = UI.Rect(root, "reportScroll").Fill(0, 220, 0, 290);
+            var scrollRt = UI.Rect(root, "reportScroll").Fill(0, advance ? 262 : 198, 0, header);
             var scroll = scrollRt.gameObject.AddComponent<ScrollRect>();
-            scroll.horizontal = false; scroll.movementType = ScrollRect.MovementType.Elastic; scroll.decelerationRate = 0.12f;
+            scroll.horizontal = false;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.decelerationRate = 0.12f;
             scrollRt.gameObject.AddComponent<RectMask2D>();
-            scrollRt.gameObject.AddComponent<Image>().color = new Color(0, 0, 0, 0.001f);
+            scrollRt.gameObject.AddComponent<Image>().color = Color.clear;
             var content = UI.Rect(scrollRt, "content");
-            content.anchorMin = new Vector2(0, 1); content.anchorMax = new Vector2(1, 1); content.pivot = new Vector2(0.5f, 1);
+            content.anchorMin = new Vector2(0, 1);
+            content.anchorMax = new Vector2(1, 1);
+            content.pivot = new Vector2(0.5f, 1);
             scroll.content = content;
 
-            var playerSquads = r.Squads.Where(s => s.Side == Side.Player).ToList();
-            float panelH = 80 + playerSquads.Count * 250 + 180;
-            var panel = UI.Panel(content, Art.Panel, true); panel.rectTransform.HStretch(1, panelH, -10, 20);
-            UI.Txt(panel.transform, "YOUR MARCH", 28, Art.Orange, TextAlignmentOptions.Left, true).rectTransform.HStretch(1, 40, -24, 30);
-            var mvp = r.Mvp;
-            int row = 0;
-            foreach (var s in playerSquads)
+            var rewards = UI.Panel(content, Art.Panel, out var border);
+            rewards.rectTransform.HStretch(1, 174, 0, 24);
+            border.color = new Color(accent.r, accent.g, accent.b, 0.65f);
+            Reward(rewards.transform, "SCRAP", r.Scrap, -332, Art.Orange);
+            Reward(rewards.transform, "TROOPS / TYPE", r.TroopsPerType, 0, Art.Teal);
+            Reward(rewards.transform, "HERO XP", r.HeroXp, 332, Color.white);
+            foreach (int x in new[] { -166, 166 })
+                UI.Img(rewards.transform, Art.White, new Color(1, 1, 1, 0.19f)).rectTransform.At(0.5f, 0.5f, 2, 98, x);
+
+            float y = 192;
+            void Paragraph(string text, Color color, float size = 32)
             {
-                float y = -80 - row * 250; row++;
-                var line = UI.Panel(panel.transform, Art.PanelLight, true); line.rectTransform.HStretch(1, 230, y, 20);
-                var pic = UI.Pic(line.transform, s.HeroId != null ? Art.HeroPortrait(s.HeroId) : Art.Get(Art.UnitSprite(s.UnitId)), "pic");
-                pic.rectTransform.At(0, 0.5f, 200, 200, 15, 0); pic.preserveAspect = s.HeroId == null;
-                string who = s.HeroId != null ? Db.Heroes[s.HeroId].Name : "No hero";
-                UI.Txt(line.transform, $"<b>{who}</b>  <color=#9a9ea2>T{s.Tier} {Db.Units[s.UnitId].Name}</color>" + (mvp == s && won ? "  <color=#ffb070>MVP</color>" : ""), 30, Color.white, TextAlignmentOptions.Left)
-                    .rectTransform.At(0, 1, 760, 44, 235, -18);
-                Stat(line.transform, "SURVIVED", s.Survivors, new Color(0.6f, 0.95f, 0.95f), 235);
-                Stat(line.transform, "WOUNDED", s.Wounded, new Color(1f, 0.8f, 0.4f), 420);
-                Stat(line.transform, "DEAD", s.Dead, Art.Red, 590);
-                Stat(line.transform, "KILLS", s.Kills, Color.white, 760);
+                if (string.IsNullOrWhiteSpace(text)) return;
+                var label = UI.Txt(content, text, size, color, TextAlignmentOptions.Center, true);
+                float h = Mathf.Ceil(label.GetPreferredValues(text, 956, Mathf.Infinity).y) + 18;
+                label.rectTransform.HStretch(1, h, -y, 60);
+                y += h;
             }
 
-            float ey = -80 - row * 250 - 20;
-            UI.Txt(panel.transform, "HORDE", 28, Art.Red, TextAlignmentOptions.Left, true).rectTransform.HStretch(1, 40, ey, 30);
-            string horde = string.Join("    ", r.Squads.Where(s => s.Side == Side.Enemy).Select(s =>
-                Db.Units[s.UnitId].IsBoss ? $"{Db.Units[s.UnitId].Name} {(s.Survivors == 0 ? "<color=#6ee08a>SLAIN</color>" : $"{s.Survivors}%")}" : $"{Db.Units[s.UnitId].Name} <b>{s.Dead:N0}</b> killed"));
-            UI.Txt(panel.transform, horde, 28, Color.white, TextAlignmentOptions.Left).rectTransform.HStretch(1, 100, ey - 44, 30);
-
-            float rewH = Mathf.Max(340, 120 + notes.Count * 54);
-            var rew = UI.Panel(content, Art.Panel, true); rew.rectTransform.HStretch(1, rewH, -(panelH + 30), 20);
-            UI.Txt(rew.transform, won ? "REWARDS" : "AFTERMATH", 28, Art.Orange, TextAlignmentOptions.Left, true).rectTransform.HStretch(1, 40, -24, 30);
-            UI.Txt(rew.transform, string.Join("\n", notes.Select(n => "· " + n)), 32, Color.white, TextAlignmentOptions.TopLeft).rectTransform.Fill(30, 20, 30, 80);
-            content.sizeDelta = new Vector2(0, panelH + rewH + 50);
-
-            var cont = UI.Btn(root, won ? "Continue" : "Regroup", () => { Sfx.I.Play("ui"); GameBoot.I.ShowMap(); }, UI.Style.Primary, 52);
-            cont.GetComponent<RectTransform>().At(0.5f, 0, 520, 140, -280, 60);
-            var retry = UI.Btn(root, "Retry", () =>
+            if (notes.Count > 0) Paragraph(notes[0], Color.white, 31);
+            if (notes.Count > 1) Paragraph(string.Join("\n", notes.Skip(1)), Art.Teal);
+            y += 14;
+            var players = r.Squads.Where(s => s.Side == Side.Player).ToList();
+            var mvp = level.IsBoss && won && !r.Endless ? r.Mvp : null;
+            float damage = players.Sum(s => s.DamageDealt);
+            foreach (var s in players)
             {
-                Sfx.I.Play("ui"); Art.RerollStageMap();
-                if (level.Name == "Endless Horde") GameBoot.I.ShowEndlessFormation();
+                bool best = mvp == s && damage > 0;
+                var line = UI.Panel(content, Art.Panel, out var trim);
+                line.rectTransform.HStretch(1, 232, -y, 24);
+                if (best) trim.color = Art.Orange;
+                var card = line.transform;
+                var pic = UI.Pic(card, s.HeroId != null ? Art.HeroPortrait(s.HeroId) : Art.Get(Art.UnitSprite(s.UnitId)), "pic");
+                pic.rectTransform.At(0, 0.5f, 192, 192, 20, 0);
+                pic.preserveAspect = s.HeroId == null;
+                string who = s.HeroId != null ? Db.Heroes[s.HeroId].Name : "No hero";
+                UI.Txt(card, who, 37, Color.white, TextAlignmentOptions.Left, true).rectTransform.At(0, 1, 552, 54, 236, -16);
+                UI.Txt(card, $"T{s.Tier}   /   {Db.Units[s.UnitId].Name.ToUpperInvariant()}", 25, Art.TextDim, TextAlignmentOptions.Left, true)
+                    .rectTransform.At(0, 1, 465, 38, 236, -69);
+                if (level.IsBoss && damage > 0)
+                {
+                    string share = (best ? "MVP   " : "") + $"{Mathf.RoundToInt(s.DamageDealt * 100f / damage)}% DMG";
+                    UI.Txt(card, share, 27, best ? Art.Orange : Art.TextDim, TextAlignmentOptions.Right, true)
+                        .rectTransform.At(1, 1, 275, 48, -26, -24);
+                }
+                Stat(card, "SURVIVED", s.Survivors, Art.Teal, 236);
+                Stat(card, "TREATED", s.Wounded, Color.white, 500);
+                Stat(card, "LOST", s.Dead, s.Dead > 0 ? Art.Red : Art.TextDim, 762);
+                y += 248;
+            }
+            if (players.Any(s => s.Wounded > 0)) Paragraph("Treated troops have rejoined your reserves.", Art.TextDim, 29);
+            var horde = r.Squads.Where(s => s.Side == Side.Enemy && !Db.Units[s.UnitId].IsBoss && s.Dead > 0)
+                .OrderByDescending(s => s.Dead).Select(s => $"{Db.Units[s.UnitId].Name}  {s.Dead:N0}").ToList();
+            if (r.AlphasSlain > 0) horde.Add($"Alpha  {r.AlphasSlain}");
+            if (horde.Count > 0)
+            {
+                y += 20;
+                Paragraph("HORDE KILLS", Art.Orange, 27);
+                Paragraph(string.Join("    /    ", horde), Color.white, 30);
+            }
+            if (!r.Endless)
+            {
+                ShowSector(content, y + 24, r);
+                y += 314;
+            }
+            content.sizeDelta = new Vector2(0, y + 28);
+
+            if (advance)
+            {
+                var next = Campaign.Get(r.NextZone);
+                UI.Txt(root, $"UP NEXT    /    {(next.IsBoss ? "BOSS   " : "")}{next.Name.ToUpperInvariant()}", 31, Color.white, TextAlignmentOptions.Center, true)
+                    .rectTransform.HStretch(0, 64, 183);
+            }
+            var map = UI.Btn(root, "Map", () => { Sfx.I.Play("ui"); GameBoot.I.ShowMap(); }, UI.Style.Secondary, 36);
+            map.GetComponent<RectTransform>().At(0, 0, 230, 140, 24, 32);
+            var retry = UI.Btn(root, won ? "Replay" : "Retry", () =>
+            {
+                Sfx.I.Play("ui");
+                Art.RerollStageMap();
+                if (r.Endless) GameBoot.I.ShowEndlessFormation();
                 else GameBoot.I.ShowFormation(level.Level);
-            }, UI.Style.Secondary, 48);
-            retry.GetComponent<RectTransform>().At(0.5f, 0, 440, 140, 270, 60);
+            }, advance ? UI.Style.Secondary : UI.Style.Primary, 38);
+            retry.GetComponent<RectTransform>().At(1, 0, advance ? 294 : 774, 140, advance ? -496 : -24, 32);
+            if (advance)
+            {
+                var deploy = UI.Btn(root, $"Zone {r.NextZone}  >", () =>
+                {
+                    Sfx.I.Play("ui");
+                    Art.RerollStageMap();
+                    GameBoot.I.ShowFormation(r.NextZone);
+                }, UI.Style.Primary, 42);
+                deploy.name = "nextZone";
+                deploy.GetComponent<RectTransform>().At(1, 0, 452, 140, -24, 32);
+            }
         }
 
-        static void Stat(Transform parent, string label, int v, Color c, float x)
+        static void ShowSector(RectTransform parent, float offset, BattleResult r)
         {
-            UI.Txt(parent, UI.Num(v), 40, c, TextAlignmentOptions.Left, true).rectTransform.At(0, 0, 180, 50, x, 60);
-            UI.Txt(parent, label, 20, Art.TextDim, TextAlignmentOptions.Left, true).rectTransform.At(0, 0, 180, 30, x, 28);
+            var state = SaveData.Current;
+            int goal = Mathf.Min(Campaign.LevelCount, (state.cleared / 5 + 1) * 5);
+            var boss = Campaign.Get(goal);
+            bool finished = state.cleared >= Campaign.LevelCount;
+            bool onBoss = state.cleared == goal - 1;
+            string bossId = boss.Enemy.First(s => Db.Units[s.UnitId].IsBoss).UnitId;
+            string unlock = boss.UnlockHeroId;
+            bool recruit = unlock != null && !state.Has(unlock);
+            var panel = UI.Panel(parent, new Color(0.04f, 0.075f, 0.09f, 0.96f), true);
+            panel.rectTransform.HStretch(1, 290, -offset, 24);
+            var card = panel.transform;
+            var glow = UI.Img(card, Art.Glow, new Color(0.9f, 0.23f, 0.08f, 0.45f));
+            glow.rectTransform.At(1, 0.5f, 326, 286, 0);
+            var sprite = Art.BossSprite(bossId, out var tint);
+            var image = UI.Pic(card, sprite, "sectorBoss");
+            image.color = tint;
+            image.rectTransform.At(1, 0.5f, 270, 272, -10);
+            var heading = finished ? "ALL 40 ZONES SECURED" : $"SECTOR {goal / 5}    /    {Campaign.SectorNames[goal / 5 - 1].ToUpperInvariant()}";
+            UI.Txt(card, heading, 26, Art.Teal, TextAlignmentOptions.Left, true).rectTransform.At(0, 1, 722, 40, 36, -18);
+            UI.Txt(card, $"Zone {goal}    {Db.Units[bossId].Name}", 43, Color.white, TextAlignmentOptions.Left, true)
+                .rectTransform.At(0, 1, 736, 62, 34, -54);
+            string hint = finished ? "Try Endless Horde from the map."
+                : onBoss && r.Winner != Side.Player ? "Drag the marked squads out of danger."
+                : recruit ? $"Defeat this boss to recruit {Db.Heroes[unlock].Name}."
+                : $"Clear Zone {goal} for +{boss.RewardHeroXp:N0} hero XP.";
+            UI.Txt(card, hint, 30, Color.white, TextAlignmentOptions.Left).rectTransform.At(0, 1, 716, 74, 36, -110);
+            for (int i = 0; i < 5; i++)
+            {
+                int zone = goal - 4 + i;
+                bool done = zone <= state.cleared;
+                bool current = zone == state.cleared + 1;
+                Color color = done ? Art.Teal : current ? Art.Orange : new Color(0.29f, 0.32f, 0.36f);
+                float x = 36 + i * 148;
+                if (i > 0) UI.Img(card, Art.White, done ? Art.Teal : new Color(0.22f, 0.26f, 0.28f))
+                    .rectTransform.At(0, 0, 76, 6, x - 76, 57);
+                var node = UI.Img(card, Art.Circle, color);
+                node.rectTransform.At(0, 0, 72, 72, x, 24);
+                UI.Txt(node.transform, zone.ToString(), 32, done || current ? Color.black : Color.white, TextAlignmentOptions.Center, true)
+                    .rectTransform.Fill();
+            }
+        }
+
+        static void Reward(Transform parent, string label, int value, float x, Color color)
+        {
+            UI.Txt(parent, $"+{value:N0}", 60, color, TextAlignmentOptions.Center, true)
+                .rectTransform.At(0.5f, 1, 320, 82, x, -18);
+            UI.Txt(parent, label, 26, Art.TextDim, TextAlignmentOptions.Center, true)
+                .rectTransform.At(0.5f, 0, 320, 40, x, 26);
+        }
+
+        static void Stat(Transform parent, string label, int value, Color color, float x)
+        {
+            UI.Txt(parent, $"{value:N0}", 41, color, TextAlignmentOptions.Left, true).rectTransform.At(0, 0, 226, 54, x, 52);
+            UI.Txt(parent, label, 23, Art.TextDim, TextAlignmentOptions.Left, true).rectTransform.At(0, 0, 226, 32, x, 22);
         }
     }
 }

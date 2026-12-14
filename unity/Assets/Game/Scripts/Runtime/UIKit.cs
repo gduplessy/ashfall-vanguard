@@ -60,6 +60,17 @@ namespace Ashfall
             rt.localScale = new Vector3(1, -1, 1);
         }
 
+        public static RectTransform Rating(Transform parent, int stars, float size)
+        {
+            var group = Rect(parent, "rating");
+            for (int i = 0; i < 3; i++)
+            {
+                var star = Img(group, Art.Star, i < stars ? new Color(1f, 0.79f, 0.25f) : new Color(0.32f, 0.34f, 0.36f));
+                star.rectTransform.At(0.5f, 0.5f, size, size, (i - 1) * size * 1.1f);
+            }
+            return group;
+        }
+
         public static Image Panel(Transform parent, Color c, bool border = false)
         {
             if (border) return Panel(parent, c, out _);
