@@ -390,6 +390,34 @@ namespace Ashfall
             return time;
         }
 
+        /// <summary>Lifts a new number above any still-young number it would overlap, so bursts of hits on one
+        /// target stack into a readable column instead of printing on top of each other. Allocation-free.</summary>
+        Vector3 Unstack(Txt self, Vector3 p)
+        {
+            float y0 = p.y;
+            for (int pass = 0; pass < 4; pass++)
+            {
+                bool moved = false;
+                for (int i = 0; i < _ts.Count; i++)
+                {
+                    var o = _ts[i];
+                    if (o == self || !o.Active || o.Life > 0.5f) continue;
+                    var op = o.T.transform.position;
+                    float s = Mathf.Max(self.Scale, o.Scale);
+                    float rowH = 0.52f * s, colW = 0.8f * s;
+                    if (Mathf.Abs(p.x - op.x) < colW && Mathf.Abs(p.y - op.y) < rowH)
+                    {
+                        p.y = op.y + rowH;
+                        moved = true;
+                    }
+                }
+                if (!moved) break;
+            }
+            // Bound the lift so a big burst never throws numbers far from their target.
+            p.y = Mathf.Min(p.y, y0 + 1.6f * Mathf.Max(0.5f, self.Scale));
+            return p;
+        }
+
         public void Number(Vector3 pos, string text, Color c, float scale = 1f)
         {
             if (string.IsNullOrEmpty(text) || _ts.Count == 0) return;
@@ -428,7 +456,7 @@ namespace Ashfall
             t.T.sortingOrder = 32100 + (_txtSeq++ & 255); // above all world VFX (max 32767)
             t.T.transform.localRotation = Quaternion.Euler(0, 0, t.Tilt);
             float side = Random.value < 0.5f ? -1f : 1f;
-            t.T.transform.position = pos + new Vector3(side * Random.Range(0.1f, 0.45f), Random.Range(-0.1f, 0.2f), 0);
+            t.T.transform.position = Unstack(t, pos + new Vector3(side * Random.Range(0.1f, 0.45f), Random.Range(-0.1f, 0.2f), 0));
             t.Vel = new Vector3(side * Random.Range(0.6f, 1.4f), crit ? 4.2f : 3.4f, 0);
             t.T.transform.localScale = Vector3.one * t.Scale * 0.3f;
         }

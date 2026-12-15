@@ -83,8 +83,9 @@ namespace Ashfall
             public bool WasReady;
         }
 
-        static readonly Color DimPortrait = new Color(0.30f, 0.30f, 0.34f);
-        static readonly Color ChargedTint = new Color(0.86f, 0.80f, 0.74f);
+        // Dim but still identifiable (face must read at phone scale while charging); the fill is the full-colour copy.
+        static readonly Color DimPortrait = new Color(0.50f, 0.52f, 0.58f);
+        static readonly Color ChargedTint = new Color(1f, 0.94f, 0.86f);
         static string[] _pctStr;
 
         readonly List<Card> _cards = new List<Card>();
@@ -130,7 +131,7 @@ namespace Ashfall
                 card.ChargedPortrait.preserveAspect = false;
                 card.ChargedPortrait.rectTransform.At(0.5f, 0, w - 16, mh, 0, 0);
                 card.ChargedPortrait.color = ChargedTint;
-                var tint = UI.Img(card.ChargeMask, Art.Gradient, new Color(1f, 0.5f, 0.12f, 0.35f), "chargeTint");
+                var tint = UI.Img(card.ChargeMask, Art.Gradient, new Color(1f, 0.5f, 0.12f, 0.16f), "chargeTint");
                 tint.type = Image.Type.Simple;
                 tint.rectTransform.At(0.5f, 0, w - 16, mh, 0, mh);
                 tint.rectTransform.localScale = new Vector3(1, -1, 1); // flipped about its bottom pivot: brighter at the bottom
@@ -142,8 +143,9 @@ namespace Ashfall
                 card.FillLine.type = Image.Type.Simple;
                 card.FillLine.rectTransform.At(0.5f, 0, w - 16, 4, 0, 0);
 
-                card.Pct = UI.Txt(maskRt, "", 48, Color.white, TextAlignmentOptions.Center, true, "pct");
-                card.Pct.rectTransform.At(0.5f, 0.5f, w - 16, 64, 0, 6);
+                // % sits in the bottom band (over the torso), leaving the hero's face clear for identification.
+                card.Pct = UI.Txt(maskRt, "", 44, Color.white, TextAlignmentOptions.Center, true, "pct");
+                card.Pct.rectTransform.At(0.5f, 0, w - 16, 58, 0, 2);
                 card.Pct.textWrappingMode = TextWrappingModes.NoWrap;
                 card.Pct.fontStyle = FontStyles.Bold | FontStyles.Italic;
                 card.Pct.outlineWidth = 0.28f; card.Pct.outlineColor = new Color32(10, 6, 2, 255);
