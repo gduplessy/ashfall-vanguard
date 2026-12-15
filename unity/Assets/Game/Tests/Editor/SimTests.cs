@@ -19,11 +19,14 @@ public class SimTests
     }
 
     [Test]
-    public void FrontRankCollectsWhileTheBarrierStillAllowsADodge()
+    public void FrontRankResolvesOccupiedLaneWhileTheGapAllowsLateSteering()
     {
         Assert.IsTrue(CombatTuning.CrossingReached(2.5f, 2.85f, 6));
         Assert.IsFalse(CombatTuning.CrossingReached(2.7f, 2.85f, 6));
-        Assert.IsFalse(CombatTuning.CrossingReached(2.5f, 2.85f, -3));
+        Assert.IsTrue(CombatTuning.CrossingReached(2.5f, 2.85f, -3));
+        Assert.IsFalse(CombatTuning.CrossingReached(2.7f, 2.85f, -3));
+        Assert.IsFalse(CombatTuning.CrossingReached(2.5f, 2.85f, 0));
+        Assert.IsTrue(CombatTuning.CrossingReached(0.5f, 2.85f, 0));
         Assert.IsFalse(CombatTuning.CrossingReached(0.6f, 2.85f, 0));
         Assert.IsTrue(CombatTuning.CrossingReached(0.55f, 2.85f, -3));
         Assert.IsTrue(CombatTuning.CrossingReached(-1.2f, 0.8f, 3));

@@ -20,10 +20,10 @@ namespace Ashfall.Sim
             return 0;
         }
 
-        // The leading rank collects a reward. Only the centre can hit a barrier,
-        // leaving time to correct a turn even with a large formation.
+        // Resolve an occupied lane at front-rank contact. The middle remains
+        // steerable until the centre passes the row, even for a large squad.
         public static bool CrossingReached(float gap, float crowdRadius, int delta)
-            => gap <= (delta > 0 ? Math.Max(0.55f, crowdRadius * 0.9f) : 0.55f);
+            => gap <= (delta != 0 ? Math.Max(0.55f, crowdRadius * 0.9f) : 0.55f);
 
         public static float ZombieBaseHp(string kind)
         {

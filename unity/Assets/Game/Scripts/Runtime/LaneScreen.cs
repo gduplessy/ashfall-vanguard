@@ -100,7 +100,7 @@ namespace Ashfall
             public int Value;
             public float Acc, X0, X1, Emphasis;
         }
-        class Gate { public Transform T, Posts; public GateHalf L, R; public bool Used; }
+        class Gate { public Transform T, Posts; public GateHalf L, R; public bool Used, Support; }
         class Bullet { public Transform T; public SpriteRenderer Sr; public Vector2 Pos, Vel; public float Dmg, Life; public int Pierce; public float Splash, Knockback; public bool Active; public HashSet<object> Hit = new HashSet<object>(); }
         class Spit { public Vector2 From, To; public float T, Dur; public bool Done; }
 
@@ -325,14 +325,14 @@ namespace Ashfall
             for (int i = 0; i < 360; i++)
             {
                 var go = new GameObject("b"); go.transform.SetParent(_world, false);
-                var sr = go.AddComponent<SpriteRenderer>(); sr.sprite = Art.Streak; sr.sharedMaterial = Art.AdditiveHot; sr.sortingOrder = 31000;
+                var sr = go.AddComponent<SpriteRenderer>(); sr.sprite = Art.Streak; sr.sharedMaterial = Art.AdditiveHot; sr.sortingOrder = 30000;
                 go.SetActive(false);
                 _bullets.Add(new Bullet { T = go.transform, Sr = sr });
             }
 
             _reticle = new GameObject("reticle").AddComponent<SpriteRenderer>();
             _reticle.transform.SetParent(_world, false);
-            _reticle.sprite = Art.Ring; _reticle.sharedMaterial = Art.AdditiveHot; _reticle.sortingOrder = 30900;
+            _reticle.sprite = Art.Ring; _reticle.sharedMaterial = Art.AdditiveHot; _reticle.sortingOrder = 29999;
             _reticle.transform.localScale = new Vector3(1.15f, 0.72f, 1);
             _reticle.enabled = false;
 
@@ -389,6 +389,7 @@ namespace Ashfall
                         d += 9; break;
                     case "weapon":
                         _script.Add((at, () => SpawnCrateRow(L, true)));
+                        if (waveIdx == 2) _script.Add((at + 3.1f, SpawnSupportGate));
                         d += 9; break;
                     case "gate":
                         _script.Add((at, () => SpawnGate(L)));
@@ -772,7 +773,14 @@ namespace Ashfall
                         row.Barrier.transform.localRotation = Quaternion.Euler(0, 0, -side * 135f * t);
                         row.Barrier.color = new Color(1f, 1f, 1f, Mathf.Clamp01((1f - t) * 3f));
                     }
-                    if (row.Root.position.y < DespawnY || row.ImpactAge >= 0.44f)
+                    else
+                    {
+                        // A cleared barrier retracts before the trailing ranks sweep across it.
+                        float side = row.Left ? 1f : -1f;
+                        row.Barrier.transform.localPosition += Vector3.right * (side * travel * 3.8f);
+                    }
+                    if (Mathf.Abs(row.Barrier.transform.localPosition.x) > 7.5f ||
+                        row.Root.position.y < DespawnY || row.ImpactAge >= 0.44f)
                     {
                         Destroy(row.Root.gameObject);
                         _crossings.RemoveAt(i--);
@@ -817,7 +825,7 @@ namespace Ashfall
                     Fx.I.Sparks(at, 14, Art.Orange);
                     CameraRig.I.Shake(0.12f);
                 }
-                // Let a bypassed roadblock travel past the convoy instead of popping away.
+                // One resolution per crossing, even if the player steers back through it.
                 row.Passed = true;
                 row.Beacon.enabled = false;
                 if (change < 0) row.ImpactAge = 0f;
@@ -848,11 +856,27 @@ namespace Ashfall
             _rescue = null;
         }
 
-        void SpawnGate(int L, bool opening = false)
+        // A short-lived buff choice after the rescue route. Both options are
+        // fixed, so this gate never attracts or absorbs squad fire.
+        void SpawnSupportGate()
+        {
+            bool left = _level.Level % 2 == 1;
+            PlaceGate((left ? 'F' : 'S', 4), (left ? 'S' : 'F', 4), support: true);
+        }
+
+        void PlaceGate((char, int) a, (char, int) b, bool opening = false, bool support = false)
         {
             var go = new GameObject("gate"); go.transform.SetParent(_world, false);
             go.transform.position = new Vector3(0, opening ? 9.4f : 13.5f, 0);
-            var g = new Gate { T = go.transform };
+            var g = new Gate { T = go.transform, Support = support };
+            g.L = MakeHalf(go.transform, -RoadHalf, 0, a.Item1, a.Item2);
+            g.R = MakeHalf(go.transform, 0, RoadHalf, b.Item1, b.Item2);
+            g.Posts = AddGatePosts(go.transform, Art.Get("prop_gate_post"));
+            _gates.Add(g);
+        }
+
+        void SpawnGate(int L, bool opening = false)
+        {
             int plus = 4 + L * 2 + RI(0, 5);
             int minus = 6 + L * 3 + RI(0, 6);
             int mul = L >= 8 && _rng.NextDouble() < 0.3 ? 3 : 2;
@@ -873,10 +897,7 @@ namespace Ashfall
                 if (_rng.Next(2) == 0) { a = reserve; b = ('x', 2); }
                 else { a = ('x', 2); b = reserve; }
             }
-            g.L = MakeHalf(go.transform, -RoadHalf, 0, a.Item1, a.Item2);
-            g.R = MakeHalf(go.transform, 0, RoadHalf, b.Item1, b.Item2);
-            g.Posts = AddGatePosts(go.transform, Art.Get("prop_gate_post"));
-            _gates.Add(g);
+            PlaceGate(a, b, opening);
         }
 
         // The pylon is a single offline Blender render shared by all three lane markers.
@@ -1252,9 +1273,16 @@ namespace Ashfall
             if (_lastShownSoldiers >= 0 && shown != _lastShownSoldiers)
             {
                 int delta = shown - _lastShownSoldiers;
-                bool combine = _countPulse > hold - 0.22f && (_countChange > 0) == (delta > 0);
-                _countChange = combine ? _countChange + delta : delta;
-                _countPulse = hold;
+                // Keep the gate award readable through a small hit. The total below
+                // still updates immediately, and the red loss floats over the squad.
+                bool keepAward = _countChange >= 6 && _countPulse > hold - 0.6f &&
+                    delta < 0 && delta >= -2 && shown > 0;
+                if (!keepAward)
+                {
+                    bool combine = _countPulse > hold - 0.22f && (_countChange > 0) == (delta > 0);
+                    _countChange = combine ? _countChange + delta : delta;
+                    _countPulse = hold;
+                }
             }
 
             bool changing = _countPulse > 0f;
@@ -1464,7 +1492,7 @@ namespace Ashfall
                 foreach (var z in _zombies) if (z.Hp > 0 && z.T.position.y < top && z.T.position.y > _squadY - 0.6f && Mathf.Abs(z.T.position.x - _squadX) < halfW + z.Radius) Damage(z, per, true, true);
                 foreach (var c in _crates) if (c.Hp > 0 && c.T.position.y < top && c.T.position.y > _squadY - 0.6f && Mathf.Abs(c.T.position.x - _squadX) < halfW + 0.8f) DamageCrate(c, per);
                 foreach (var b in _barrels) if (!b.Detonated && b.T != null && b.T.position.y < top && b.T.position.y > _squadY - 0.6f && Mathf.Abs(b.T.position.x - _squadX) < halfW + 0.7f) DamageBarrel(b, per);
-                foreach (var g in _gates) if (!g.Used && g.T.position.y < top && g.T.position.y > _squadY - 0.6f) DamageGate(_squadX < 0 ? g.L : g.R, per);
+                foreach (var g in _gates) if (!g.Used && !g.Support && g.T.position.y < top && g.T.position.y > _squadY - 0.6f) DamageGate(_squadX < 0 ? g.L : g.R, per);
                 Sfx.I.Play("spit", 0.15f, 0.3f, 0.12f);
                 return;
             }
@@ -1484,7 +1512,7 @@ namespace Ashfall
                 foreach (var z in _zombies) if (z.Hp > 0 && z.T.position.y < top && z.T.position.y > _squadY - 0.5f && Mathf.Abs(z.T.position.x - _squadX) < halfW + z.Radius) Damage(z, per, true, true);
                 foreach (var c in _crates) if (c.Hp > 0 && c.T.position.y < top && c.T.position.y > _squadY - 0.5f && Mathf.Abs(c.T.position.x - _squadX) < halfW + 0.7f) DamageCrate(c, per);
                 foreach (var b in _barrels) if (!b.Detonated && b.T != null && b.T.position.y < top && b.T.position.y > _squadY - 0.5f && Mathf.Abs(b.T.position.x - _squadX) < halfW + 0.7f) DamageBarrel(b, per);
-                foreach (var g in _gates) if (!g.Used && g.T.position.y < top && g.T.position.y > _squadY - 0.5f) DamageGate(_squadX < 0 ? g.L : g.R, per);
+                foreach (var g in _gates) if (!g.Used && !g.Support && g.T.position.y < top && g.T.position.y > _squadY - 0.5f) DamageGate(_squadX < 0 ? g.L : g.R, per);
                 Sfx.I.Play("laser", 0.18f, 0.08f, 0.14f);
                 return;
             }
@@ -1618,7 +1646,7 @@ namespace Ashfall
                 Fx.I.LightningArc(from, focus, col);
                 foreach (var b in _barrels) if (!b.Detonated && b.T != null && Vector2.Distance(b.T.position, focus) < 1.8f) { DamageBarrel(b, dmg); break; }
                 foreach (var c in _crates) if (c.Hp > 0 && Vector2.Distance(c.T.position, focus) < 1.8f) { DamageCrate(c, dmg); break; }
-                foreach (var g in _gates) if (!g.Used && Mathf.Abs(g.T.position.y - focus.y) < 1.1f) { DamageGate(focus.x < 0 ? g.L : g.R, dmg); break; }
+                foreach (var g in _gates) if (!g.Used && !g.Support && Mathf.Abs(g.T.position.y - focus.y) < 1.1f) { DamageGate(focus.x < 0 ? g.L : g.R, dmg); break; }
             }
             Sfx.I.Play("arc", 0.35f, 0.15f, 0.04f);
         }
@@ -1659,7 +1687,7 @@ namespace Ashfall
             }
             foreach (var g in _gates)
             {
-                if (g.Used) continue;
+                if (g.Used || g.Support) continue;
                 Vector2 p = new Vector2(_squadX < 0 ? (g.L.X0 + g.L.X1) / 2 : (g.R.X0 + g.R.X1) / 2, g.T.position.y);
                 if (p.y > top || p.y < _squadY) continue;
                 float score = (p.y - _squadY) + 2;
@@ -1734,7 +1762,7 @@ namespace Ashfall
                     for (int gi = 0; gi < _gates.Count; gi++)
                     {
                         var g = _gates[gi];
-                        if (g.Used) continue;
+                        if (g.Used || g.Support) continue;
                         if (Mathf.Abs(p.y - g.T.position.y) < 0.6f)
                         {
                             DamageGate(p.x < 0 ? g.L : g.R, b.Dmg);
@@ -2238,7 +2266,7 @@ namespace Ashfall
                 }
                 // The gate starts ahead of the squad. A fast forward drag can cross
                 // the entire collection band in one frame, so only test the leading edge.
-                if (!g.Used && g.T.position.y <= _squadY + 0.3f)
+                if (!g.Used && g.T.position.y <= _squadY + (g.Support ? CrowdRadius * 0.9f : 0.3f))
                 {
                     g.Used = true;
                     if (g.Posts) g.Posts.gameObject.SetActive(false);
@@ -2659,7 +2687,10 @@ namespace Ashfall
             foreach (var kv in _buffs) { if (!kv.Value.go.activeSelf) continue; var rt = (RectTransform)kv.Value.go.transform; rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0, 0.5f); rt.anchoredPosition = new Vector2(bx, 0); bx += 136; }
             if (_flash.color.a > 0f) _flash.color = new Color(1, 1, 1, Mathf.Max(0, _flash.color.a - Time.deltaTime * 2.5f));
             _strike?.Tick(Time.deltaTime, _over);
-            _combo?.Tick(Time.deltaTime, _over, _crossings.Count > 0);
+            bool choosing = _crossings.Count > 0;
+            foreach (var gate in _gates)
+                if (gate.Support && !gate.Used) { choosing = true; break; }
+            _combo?.Tick(Time.deltaTime, _over, choosing);
             _ultBar?.Tick(Time.deltaTime, _over, 0f, SaveData.Current != null && SaveData.Current.autoUlts);
         }
 
