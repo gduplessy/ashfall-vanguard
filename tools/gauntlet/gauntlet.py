@@ -280,9 +280,7 @@ def owned(lane, path):
     new = git("ls-tree", "--name-only", "HEAD", path, cwd=lane_wt(lane), check=False) == ""
     return new and (meta_base.startswith(f"{lane}_") or meta_base.startswith(lane.capitalize())) and path.startswith("unity/Assets/Game/")
 
-def run_builder(lane, st, shots_dir, rnd):
-    L = st["lanes"][lane]
-    wt = lane_wt(lane)
+def lane_feedback(L):
     hist = L["history"][-1] if L["history"] else {}
     feedback = ""
     for shot, s in (hist.get("judge", {}).get("shots", {}) or {}).items():
@@ -290,16 +288,11 @@ def run_builder(lane, st, shots_dir, rnd):
         feedback += f"- {shot}.png: {verdict}. Biggest gaps: " + " | ".join(dict.fromkeys(s["gaps"])) + "\n"
         if s.get("ref_gaps"): feedback += "  (what the critic disliked in the real games, i.e. where we can leapfrog them: " + " | ".join(dict.fromkeys(s["ref_gaps"])) + ")\n"
     if hist.get("regressed"): feedback += "Your previous round's change was judged WORSE than before and was reverted. Take a different approach.\n"
-    prompt = builder_prompt(lane, L["thread"] is None, shots_dir, feedback, hist.get("compile_errors"))
-    imgs = [shots_dir / f"{s}.png" for s in LANES["lanes"][lane]["shots"] if (shots_dir / f"{s}.png").exists()]
-    out = RUNS / "builders" / f"r{rnd:03d}-{lane}.txt"; out.parent.mkdir(parents=True, exist_ok=True)
-    log(f"builder {lane} start ({'resume' if L['thread'] else 'new thread'})")
-    t = time.time()
-    rc, thread, so, se = codex(prompt, cwd=wt, images=imgs, out=out, resume=L["thread"], write=True, timeout=5400)
-    if thread and not L["thread"]: L["thread"] = thread
-    msg = out.read_text(encoding="utf-8", errors="replace") if out.exists() else ""
-    (RUNS / "builders" / f"r{rnd:03d}-{lane}.jsonl").write_text(so, encoding="utf-8")
-    # Enforce ownership, then commit on the lane branch.
+    return feedback, hist.get("compile_errors")
+
+def finalize_lane(lane, rnd, msg):
+    """Enforce file ownership in the lane worktree, then commit on the lane branch."""
+    wt = lane_wt(lane)
     changed = [l[3:].strip().strip('"') for l in git("status", "--porcelain", "-uall", cwd=wt).splitlines()]
     dropped = []
     for p in changed:
@@ -309,13 +302,44 @@ def run_builder(lane, st, shots_dir, rnd):
             else: (wt / p).unlink(missing_ok=True)
     kept = [p for p in changed if p not in dropped]
     m = re.search(r"CHANGELOG:\s*(.+)", msg)
-    changelog = m.group(1).strip() if m else (msg.strip().splitlines() or ["(no changelog)"])[-1][:200]
+    changelog = m.group(1).strip() if m else ((msg.strip().splitlines() or ["(no changelog)"])[-1][:200])
     req = re.search(r"INTEGRATOR REQUEST:\s*(.+)", msg)
     if kept:
         git("add", "-A", cwd=wt)
         git("commit", "-m", f"gauntlet({lane}) r{rnd}: {changelog}"[:300], cwd=wt)
-    log(f"builder {lane} rc={rc} {time.time()-t:.0f}s kept={len(kept)} dropped={dropped} :: {changelog}")
-    return {"changelog": changelog, "kept": kept, "dropped": dropped, "request": req.group(1).strip() if req else None, "rc": rc}
+    log(f"lane {lane} kept={len(kept)} dropped={dropped} :: {changelog}")
+    return {"changelog": changelog, "kept": kept, "dropped": dropped, "request": req.group(1).strip() if req else None}
+
+def run_builder(lane, st, shots_dir, rnd):
+    """Codex builder: persistent thread per lane, resumed every round."""
+    L = st["lanes"][lane]
+    feedback, errs = lane_feedback(L)
+    prompt = builder_prompt(lane, L["thread"] is None, shots_dir, feedback, errs)
+    imgs = [shots_dir / f"{s}.png" for s in LANES["lanes"][lane]["shots"] if (shots_dir / f"{s}.png").exists()]
+    out = RUNS / "builders" / f"r{rnd:03d}-{lane}.txt"; out.parent.mkdir(parents=True, exist_ok=True)
+    log(f"builder {lane} start ({'resume' if L['thread'] else 'new thread'})")
+    rc, thread, so, se = codex(prompt, cwd=lane_wt(lane), images=imgs, out=out, resume=L["thread"], write=True, timeout=5400)
+    if thread and not L["thread"]: L["thread"] = thread
+    (RUNS / "builders" / f"r{rnd:03d}-{lane}.jsonl").write_text(so, encoding="utf-8")
+    msg = out.read_text(encoding="utf-8", errors="replace") if out.exists() else ""
+    return finalize_lane(lane, rnd, msg) | {"rc": rc}
+
+def cmd_prep(first):
+    """External builders (e.g. Claude subagents): reset lane worktrees to HEAD and write each lane's prompt."""
+    st = load_state(); rnd = st["round"] + 1
+    prev = st["rounds"][-1] if st["rounds"] else None
+    shots = Path(prev["shots"]) if prev else RUNS / "shots" / "r000"
+    base = git("rev-parse", "HEAD")
+    d = RUNS / "prompts"; d.mkdir(parents=True, exist_ok=True)
+    for lane, L in st["lanes"].items():
+        if L["status"] != "running": continue
+        wt = ensure_worktree(lane, base)
+        feedback, errs = lane_feedback(L)
+        body = builder_prompt(lane, first, shots, feedback, errs)
+        body = body.replace("You cannot run Unity here", f"Your git worktree is {wt} (edit files ONLY under that path, never under {ROOT}). You cannot run Unity here")
+        body += f"\nWrite that final CHANGELOG line also to {RUNS / 'builders' / f'r{rnd:03d}-{lane}.txt'}. Do not commit; the integrator commits."
+        (d / f"r{rnd:03d}-{lane}.md").write_text(body, encoding="utf-8")
+        print(d / f"r{rnd:03d}-{lane}.md")
 
 # ------------------------------------------------------------------ round
 
@@ -327,7 +351,7 @@ def lane_of_error(err):
         if m and (m.group(1).startswith(lane + "_") or m.group(1).startswith(lane.capitalize())): return lane
     return None
 
-def do_round(skip_build_baseline=False):
+def do_round(external=False):
     st = load_state()
     rnd = st["round"] + 1
     prev = st["rounds"][-1] if st["rounds"] else None
@@ -340,10 +364,16 @@ def do_round(skip_build_baseline=False):
     if not active: log("all lanes beat the bar"); return
     base = git("rev-parse", "HEAD")
     log(f"=== ROUND {rnd} lanes={active} base={base[:8]}")
-    for lane in active: ensure_worktree(lane, base)
-
-    with cf.ThreadPoolExecutor(len(active)) as ex:
-        bres = dict(zip(active, ex.map(lambda l: run_builder(l, st, base_shots, rnd), active)))
+    if external:
+        # Builders already ran in the lane worktrees (prepared by `prep`); just enforce ownership + commit.
+        bres = {}
+        for lane in active:
+            f = RUNS / "builders" / f"r{rnd:03d}-{lane}.txt"
+            bres[lane] = finalize_lane(lane, rnd, f.read_text(encoding="utf-8", errors="replace") if f.exists() else "")
+    else:
+        for lane in active: ensure_worktree(lane, base)
+        with cf.ThreadPoolExecutor(len(active)) as ex:
+            bres = dict(zip(active, ex.map(lambda l: run_builder(l, st, base_shots, rnd), active)))
     save_state(st)
 
     merges = {}
@@ -427,7 +457,8 @@ def cmd_sheet(a):
 def main():
     p = argparse.ArgumentParser(); sp = p.add_subparsers(dest="cmd", required=True)
     c = sp.add_parser("capture"); c.add_argument("--tag", default="manual"); c.add_argument("--no-build", action="store_true")
-    sp.add_parser("round")
+    rr = sp.add_parser("round"); rr.add_argument("--external", action="store_true")
+    pp = sp.add_parser("prep"); pp.add_argument("--first", action="store_true")
     r = sp.add_parser("refs"); r.add_argument("--id", required=True); r.add_argument("--tag", required=True)
     r.add_argument("--start", type=int, default=0); r.add_argument("--end", type=int, default=60); r.add_argument("--every", type=float, default=4)
     s = sp.add_parser("sheet"); s.add_argument("--tag"); s.add_argument("--dir")
@@ -437,7 +468,8 @@ def main():
             ok, errs = build_shots(f"build-{a.tag}.log")
             if not ok: raise SystemExit("\n".join(errs) or "build failed")
         capture(a.tag)
-    elif a.cmd == "round": do_round()
+    elif a.cmd == "round": do_round(a.external)
+    elif a.cmd == "prep": cmd_prep(a.first)
     elif a.cmd == "refs": cmd_refs(a)
     elif a.cmd == "sheet": cmd_sheet(a)
 
