@@ -8,7 +8,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$unity = if ($UnityExe) { $UnityExe } else { 'C:\Program Files\Unity\Hub\Editor\6000.6.0f1\Editor\Unity.exe' }
+$unity = if ($UnityExe) { $UnityExe } else { 'C:\Program Files\Unity\Hub\Editor\6000.7.0f1\Editor\Unity.exe' }
 if (-not (Test-Path $unity)) { throw "Unity not found at $unity (set UNITY_EXE)" }
 $log = Join-Path $root 'logs\build.log'
 New-Item -ItemType Directory -Force (Join-Path $root 'logs') | Out-Null
