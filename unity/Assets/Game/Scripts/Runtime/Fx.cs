@@ -456,7 +456,17 @@ namespace Ashfall
             Time.timeScale = 0.08f;
             try
             {
-                yield return new WaitForSecondsRealtime(sec);
+#if ASHFALL_PREVIEW && UNITY_STANDALONE_WIN
+                // Frame capture can be slower or faster than real time. Don't let disk I/O
+                // change how many simulated ticks are spent in hit-stop.
+                if (PreviewReplay.Recording)
+                {
+                    int frames = Mathf.Max(1, Mathf.CeilToInt(sec * Time.captureFramerate));
+                    for (int i = 0; i < frames; i++) yield return null;
+                }
+                else
+#endif
+                    yield return new WaitForSecondsRealtime(sec);
             }
             finally
             {

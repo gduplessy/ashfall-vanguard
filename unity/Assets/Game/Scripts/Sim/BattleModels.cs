@@ -28,7 +28,10 @@ namespace Ashfall.Sim
     public sealed class BattleResult
     {
         public Side Winner;
-        public int Rounds;
+        public int Rounds, AlphasSlain;
+        // Transient settlement. Only a first campaign clear can offer the next deployment.
+        public int Stars, NextZone, TroopsPerType, HeroXp, Scrap;
+        public bool Endless;
         public readonly List<SquadResult> Squads = new List<SquadResult>();
         public SquadResult Mvp => Squads.Where(s => s.Side == Side.Player).OrderByDescending(s => s.DamageDealt).FirstOrDefault();
     }

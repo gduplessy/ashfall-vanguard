@@ -12,12 +12,18 @@ namespace Ashfall
         readonly List<AudioSource> _src = new List<AudioSource>();
         AudioSource _amb;
         int _next;
+        readonly System.Random _pitch = new System.Random(37);
         readonly Dictionary<string, float> _lastPlay = new Dictionary<string, float>();
         bool _muted;
         public bool Muted
         {
             get => _muted;
-            set { _muted = value; if (_amb) _amb.mute = value; }
+            set
+            {
+                _muted = value;
+                if (_amb) _amb.mute = value;
+                if (value) foreach (var source in _src) source.Stop();
+            }
         }
 
         void Awake()
@@ -38,6 +44,10 @@ namespace Ashfall
             _clips["spit"] = Make(0.35f, (t, n) => Lp(n(r), 0.4f) * Env(t, 0.01f, 0.3f) * 0.6f + Sine(t, 300 - t * 600) * Env(t, 0.01f, 0.2f) * 0.3f);
             _clips["ult"] = Make(1.1f, (t, n) => (Sine(t, 110) + Sine(t, 165) * 0.6f + Sine(t, 220) * 0.4f) * Env(t, 0.01f, 1f) * 0.45f + Lp(n(r), 0.05f) * Env(t, 0.001f, 0.6f) * 0.8f);
             _clips["combo"] = Make(0.5f, (t, n) => (Sine(t, 523) * Gate(t, 0, 0.12f) + Sine(t, 659) * Gate(t, 0.1f, 0.24f) + Sine(t, 784) * Gate(t, 0.22f, 0.5f) + Sine(t, 1046) * Gate(t, 0.22f, 0.5f) * 0.4f) * 0.4f * Env(t, 0.005f, 0.45f));
+            // Separate contours for immediate danger and successful evasion, even on small speakers.
+            _clips["danger"] = Make(0.38f, (t, n) => Tone(t, 622, 0.095f) + Tone(t - 0.14f, 466, 0.15f));
+            _clips["evade"] = Make(0.34f, (t, n) => Tone(t, 659, 0.11f) + Tone(t - 0.08f, 988, 0.16f));
+            _clips["ready"] = Make(0.4f, (t, n) => Tone(t, 440, 0.3f) + Tone(t, 660, 0.22f));
             _clips["ui"] = Make(0.07f, (t, n) => Sine(t, 1400 - t * 6000) * Env(t, 0.001f, 0.05f) * 0.35f);
             _clips["win"] = Make(1.6f, (t, n) => (Sine(t, 220) * Gate(t, 0, 0.4f) + Sine(t, 277) * Gate(t, 0.25f, 0.7f) + Sine(t, 330) * Gate(t, 0.5f, 1.6f) + Sine(t, 440) * Gate(t, 0.5f, 1.6f) * 0.5f) * 0.35f * Env(t, 0.01f, 1.5f));
             _clips["lose"] = Make(1.6f, (t, n) => (Sine(t, 196) * Gate(t, 0, 0.5f) + Sine(t, 175) * Gate(t, 0.4f, 0.9f) + Sine(t, 147) * Gate(t, 0.8f, 1.6f)) * 0.35f * Env(t, 0.01f, 1.5f));
@@ -56,13 +66,16 @@ namespace Ashfall
             if (_lastPlay.TryGetValue(name, out var last) && Time.unscaledTime - last < minGap) return;
             _lastPlay[name] = Time.unscaledTime;
             var s = _src[_next]; _next = (_next + 1) % _src.Count;
-            s.pitch = 1 + Random.Range(-pitchVar, pitchVar);
+            // Sound settings must not change the gameplay random sequence.
+            s.pitch = 1f + ((float)_pitch.NextDouble() * 2f - 1f) * pitchVar;
             s.PlayOneShot(c, vol);
         }
 
         delegate float Gen(float t, System.Func<System.Random, float> noise);
         static float _lp;
         static float Lp(float x, float k) { _lp += (x - _lp) * k; return _lp * (1f / Mathf.Sqrt(k)) * 0.5f; }
+        static float Tone(float t, float hz, float decay) =>
+            t <= 0f ? 0f : (Sine(t, hz) + Sine(t, hz * 2) * 0.16f) * Env(t, 0.006f, decay) * 0.45f;
         static float Sine(float t, float f) => Mathf.Sin(t * f * Mathf.PI * 2);
         static float Env(float t, float a, float d) => t < a ? t / a : Mathf.Exp(-(t - a) / d * 3f);
         static float Gate(float t, float a, float b) => t >= a && t < b ? 1 : 0;

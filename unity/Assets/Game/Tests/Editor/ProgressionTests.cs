@@ -27,6 +27,48 @@ public class ProgressionTests
     }
 
     [Test]
+    public void FirstClearOffersNextZoneAndReportsActualGrants()
+    {
+        var state = ProgressionState.CreateNew();
+        for (int i = 1; i <= Campaign.LevelCount; i++)
+        {
+            var level = Campaign.Get(i);
+            var win = MakeResult(Side.Player, state);
+            int scrap = state.scrap, troops = state.brawler, xp = state.heroes[0].xp;
+            state.ApplyBattleResult(win, level);
+            Assert.AreEqual(i < Campaign.LevelCount ? i + 1 : 0, win.NextZone);
+            Assert.AreEqual(state.scrap - scrap, win.Scrap);
+            Assert.AreEqual(state.brawler - troops, win.TroopsPerType);
+            Assert.AreEqual(state.heroes[0].xp - xp, win.HeroXp);
+            Assert.IsFalse(win.Endless);
+        }
+    }
+
+    [Test]
+    public void ReplayLossAndEndlessNeverOfferLockedProgression()
+    {
+        var state = ProgressionState.CreateNew();
+        var zone = Campaign.Get(1);
+        var r = MakeResult(Side.Player, state);
+        state.ApplyBattleResult(r, zone);
+        state.ApplyBattleResult(r, zone);
+        Assert.AreEqual(0, r.NextZone);
+        Assert.AreEqual(zone.RewardTroops / 3, r.TroopsPerType);
+        Assert.AreEqual(zone.RewardHeroXp / 2, r.HeroXp);
+        r.Winner = Side.Enemy;
+        state.ApplyBattleResult(r, Campaign.Get(2));
+        Assert.AreEqual(0, r.NextZone);
+        Assert.AreEqual(0, r.HeroXp);
+        Assert.AreEqual(Campaign.Get(2).RewardTroops / 4, r.TroopsPerType);
+        int scrap = state.scrap;
+        state.ApplyEndlessResult(31, 20, 1, r);
+        Assert.IsTrue(r.Endless);
+        Assert.AreEqual(0, r.NextZone);
+        Assert.AreEqual(state.scrap - scrap, r.Scrap);
+        Assert.AreEqual(1, state.cleared);
+    }
+
+    [Test]
     public void AvailableSubtractsOtherSlotsAndNeverNegative()
     {
         var s = ProgressionState.CreateNew();

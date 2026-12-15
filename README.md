@@ -2,6 +2,12 @@
 
 Original post-apocalyptic mobile action-shooter & squad tactics game for Android (portrait, 120 fps Vulkan target). See [docs/DESIGN.md](docs/DESIGN.md) for full gameplay design and [AGENTS.md](AGENTS.md) for architecture notes.
 
+## Playtest
+
+The Windows preview opens in portrait. Choose **Prepare March**, select a hero portrait to swap leaders, then choose **March**. Drag on the road or use WASD or arrow keys to steer. In the arena, drag a squad out of a marked area or drop it on a target to focus its attacks.
+
+[Gameplay comparison procedure](docs/PLAYTEST.md) covers the capture harness, reference windows and scoring criteria.
+
 ## Prerequisites
 - **Unity 6000.6.0f1** (with Android Build Support / IL2CPP / NDK / SDK)
 - **.NET 10 SDK** (`dotnet test`, `tools/balance`)
@@ -29,6 +35,15 @@ dotnet test tools/sim-tests/sim-tests.csproj
 
 # Campaign balance sweep
 dotnet run --project tools/balance
+
+# Play the portrait Windows preview, or capture fixed input traces with ffmpeg
+& .\tools\preview.ps1
+& .\tools\preview.ps1 -SkipBuild -Capture round01
+
+# Pair a trace with a local gameplay excerpt. Keep the answer out of the judge's context.
+& .\tools\blind-pair.ps1 -Candidate logs/round01/lane.mp4 -Reference logs/references/lane.mp4
+
+& .\tools\blind-pair.ps1 -Candidate logs/round01/arena.mp4 -Start 1.5 -Reference logs/references/arena.mp4 -ArenaSquare
 
 # Unity EditMode tests
 & 'C:\Program Files\Unity\Hub\Editor\6000.6.0f1\Editor\Unity.exe' -batchmode -nographics -projectPath "$PWD\unity" -runTests -testPlatform EditMode -testResults "$PWD\logs\tests.xml" -logFile "$PWD\logs\tests.log"

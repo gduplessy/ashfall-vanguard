@@ -51,6 +51,26 @@ namespace Ashfall
             return img;
         }
 
+        public static void BottomShade(Transform parent, float height, float opacity)
+        {
+            var shade = Img(parent, Art.Gradient, new Color(0.015f, 0.02f, 0.03f, opacity), "bottomShade");
+            var rt = shade.rectTransform.HStretch(0, height, height * 0.5f);
+            // Flip around the center so the gradient stays above the bottom edge.
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.localScale = new Vector3(1, -1, 1);
+        }
+
+        public static RectTransform Rating(Transform parent, int stars, float size)
+        {
+            var group = Rect(parent, "rating");
+            for (int i = 0; i < 3; i++)
+            {
+                var star = Img(group, Art.Star, i < stars ? new Color(1f, 0.79f, 0.25f) : new Color(0.32f, 0.34f, 0.36f));
+                star.rectTransform.At(0.5f, 0.5f, size, size, (i - 1) * size * 1.1f);
+            }
+            return group;
+        }
+
         public static Image Panel(Transform parent, Color c, bool border = false)
         {
             if (border) return Panel(parent, c, out _);

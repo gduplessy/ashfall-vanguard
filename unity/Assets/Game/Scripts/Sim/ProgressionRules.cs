@@ -208,6 +208,19 @@ namespace Ashfall.Sim
             return Math.Max(0, Troops(unit) - used);
         }
 
+        // Swap occupied heroes in a single operation so another squad never loses its assignment silently.
+        public bool AssignHero(int slot, string heroId)
+        {
+            if (slot < 0 || slot >= slots.Length || (heroId != null && !Has(heroId))) return false;
+            if (heroId != null)
+            {
+                foreach (var other in slots)
+                    if (other.heroId == heroId) { other.heroId = slots[slot].heroId; break; }
+            }
+            slots[slot].heroId = heroId;
+            return true;
+        }
+
         public List<SquadSetup> BuildMarch()
         {
             var list = new List<SquadSetup>();
@@ -244,23 +257,35 @@ namespace Ashfall.Sim
 
         public ArmoryBonuses GetArmoryBonuses() => ArmoryUpgrades.Compute(upgrades);
 
-        /// <summary>Apply battle outcome to progression state. Returns a human-readable reward summary.</summary>
+        // Fixed rewards shown before deployment. Scrap also depends on kills during the run.
+        public (bool first, int troops, int xp) VictoryRewards(LevelDef level)
+        {
+            bool first = level.Level == cleared + 1;
+            return (first, first ? level.RewardTroops : level.RewardTroops / 3,
+                first ? level.RewardHeroXp : level.RewardHeroXp / 2);
+        }
+
+        /// <summary>Apply battle outcome to progression state. Records numerical rewards on the result and returns milestone notes.</summary>
         public List<string> ApplyBattleResult(BattleResult r, LevelDef level)
         {
             var notes = new List<string>();
+            r.Endless = false;
+            r.NextZone = 0;
+            r.HeroXp = 0;
+            int previousCapacity = Capacity;
             var armory = GetArmoryBonuses();
             int enemyKills = r.Squads.Where(s => s.Side == Side.Enemy).Sum(s => s.Dead);
             foreach (var s in r.Squads.Where(s => s.Side == Side.Player))
                 AddTroops(s.UnitId, -s.Dead);
             if (r.Winner == Side.Player)
             {
-                bool first = level.Level == cleared + 1; // dev-unlocked skips do not advance progression
-                int troops = first ? level.RewardTroops : level.RewardTroops / 3;
+                var (first, troops, xp) = VictoryRewards(level);
                 foreach (var u in Db.PlayerUnits) AddTroops(u, troops);
-                notes.Add($"+{troops} of each troop type");
+                r.TroopsPerType = troops;
                 if (first)
                 {
                     cleared = level.Level;
+                    if (cleared < Campaign.LevelCount) r.NextZone = cleared + 1;
                     if (level.RewardTier > tier) { tier = level.RewardTier; notes.Add($"Troops promoted to Tier {tier}"); }
                     string unlock = level.UnlockHeroId;
                     if (unlock != null && !Has(unlock))
@@ -270,7 +295,6 @@ namespace Ashfall.Sim
                         notes.Add($"New hero: {Db.Heroes[unlock].Name}");
                     }
                 }
-                int xp = first ? level.RewardHeroXp : level.RewardHeroXp / 2;
                 foreach (var s in r.Squads.Where(s => s.Side == Side.Player && s.HeroId != null))
                 {
                     var h = heroes.FirstOrDefault(x => x.id == s.HeroId);
@@ -280,24 +304,27 @@ namespace Ashfall.Sim
                     int after = Campaign.HeroLevelForXp(h.xp);
                     if (after > before) notes.Add($"{Db.Heroes[h.id].Name} reached level {after}");
                 }
-                notes.Add($"+{xp} hero XP");
+                r.HeroXp = xp;
                 int earnedScrap = (int)Math.Round((65 + level.Level * 18 + Math.Min(120, enemyKills / 2)) * (first ? 1.0 : 0.55) * armory.ScrapMult);
                 scrap += earnedScrap;
-                notes.Add($"+{earnedScrap} Scrap salvaged");
+                r.Scrap = earnedScrap;
             }
             else
             {
                 int pity = level.RewardTroops / 4;
                 foreach (var u in Db.PlayerUnits) AddTroops(u, pity);
-                notes.Add($"Survivors regrouped: +{pity} of each troop type");
+                r.TroopsPerType = pity;
                 int pityScrap = (int)Math.Round((25 + level.Level * 6 + Math.Min(60, enemyKills / 3)) * armory.ScrapMult);
                 scrap += pityScrap;
-                notes.Add($"+{pityScrap} Scrap salvaged");
+                r.Scrap = pityScrap;
             }
-            notes.Add("Wounded troops have been treated and returned");
-            // Clamp slot counts to what's left.
+            // Only full squads follow a first-clear capacity increase. Respect other slots sharing the pool.
             for (int i = 0; i < 3; i++)
-                slots[i].count = Math.Min(slots[i].count, Math.Min(Capacity, Available(slots[i].unitId, i)));
+            {
+                var slot = slots[i];
+                int target = slot.count == previousCapacity ? Capacity : slot.count;
+                slot.count = Math.Min(target, Math.Min(Capacity, Available(slot.unitId, i)));
+            }
             return notes;
         }
 
@@ -320,11 +347,13 @@ namespace Ashfall.Sim
             int troops = 120 + seconds * 4 + bosses * 140;
             foreach (var u in Db.PlayerUnits) AddTroops(u, troops);
             notes.Add(newBestTime ? $"NEW BEST SURVIVAL: {seconds}s ({kills} kills, {bosses} alphas)" : $"Survived {seconds}s · Best {bestEndlessSeconds}s");
-            notes.Add($"+{troops} of each troop type");
+            r.Endless = true;
+            r.NextZone = 0;
+            r.TroopsPerType = troops;
 
             int earnedScrap = (int)Math.Round((40 + seconds * 2 + kills / 3 + bosses * 80) * armory.ScrapMult);
             scrap += earnedScrap;
-            notes.Add($"+{earnedScrap} Scrap salvaged");
+            r.Scrap = earnedScrap;
 
             int xp = 40 + seconds * 2 + bosses * 60;
             foreach (var s in r.Squads.Where(s => s.Side == Side.Player && s.HeroId != null))
@@ -336,8 +365,7 @@ namespace Ashfall.Sim
                 int after = Campaign.HeroLevelForXp(h.xp);
                 if (after > before) notes.Add($"{Db.Heroes[h.id].Name} reached level {after}");
             }
-            notes.Add($"+{xp} hero XP");
-            notes.Add("Wounded troops have been treated and returned");
+            r.HeroXp = xp;
             for (int i = 0; i < 3; i++)
                 slots[i].count = Math.Min(slots[i].count, Math.Min(Capacity, Available(slots[i].unitId, i)));
             return notes;

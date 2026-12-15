@@ -14,9 +14,10 @@ namespace Ashfall
         public int Best { get; private set; }
         /// <summary>Reward multiplier: +2.5% per chained kill, capped at x2.</summary>
         public float Mult => 1f + Mathf.Min(Count, 40) * 0.025f;
-        public bool Overdrive => Count >= 25;
-        public float FireRateBonus => Count >= 50 ? 1.35f : Count >= 25 ? 1.20f : 1f;
-        public System.Action<string, Color> OnMilestone;
+        readonly bool _boostsFireRate;
+        readonly Image _boostPlate;
+        readonly TextMeshProUGUI _boost;
+        public float FireRateBonus => !_boostsFireRate ? 1f : Count >= 50 ? 1.35f : Count >= 25 ? 1.20f : 1f;
 
         const int ShowAt = 3;
         static readonly (int at, string name, Color col)[] Tiers =
@@ -32,12 +33,13 @@ namespace Ashfall
         readonly CanvasGroup _group;
         readonly TextMeshProUGUI _num, _label, _bonus;
         readonly Image _timer;
-        float _left, _pop, _alpha;
+        float _left, _pop, _alpha, _compact;
         int _tier = -1, _lastShownCount = -1, _lastShownTier = -2;
 
-        public ComboCounter(Transform root, float window = 2.6f)
+        public ComboCounter(Transform root, float window = 2.6f, bool boostsFireRate = false)
         {
             _window = window;
+            _boostsFireRate = boostsFireRate;
             var box = new GameObject("combo", typeof(RectTransform), typeof(CanvasGroup));
             _rt = (RectTransform)box.transform; _rt.SetParent(root, false);
             _rt.At(0, 0.5f, 320, 190, 28, 250);
@@ -67,6 +69,14 @@ namespace Ashfall
             _bonus = UI.Txt(_rt, "", 20, new Color(1, 1, 1, 0.75f), TextAlignmentOptions.Left, true);
             _bonus.rectTransform.At(0, 1, 320, 26, 6, -162); _bonus.rectTransform.pivot = new Vector2(0, 1);
             _bonus.characterSpacing = 3;
+            if (_boostsFireRate)
+            {
+                _boostPlate = UI.Img(_rt, Art.Rounded, Art.Orange, "overdrive");
+                _boostPlate.rectTransform.At(0, 1, 256, 46, 4, -198);
+                _boost = UI.Txt(_boostPlate.transform, "", 26, Color.black, TextAlignmentOptions.Center, true);
+                _boost.rectTransform.Fill();
+                _boostPlate.gameObject.SetActive(false);
+            }
         }
 
         /// <summary>Register a kill; returns the reward multiplier to apply to it.</summary>
@@ -81,14 +91,12 @@ namespace Ashfall
                 _tier = t; _pop = 1.8f;
                 Sfx.I.Play("combo", 0.7f, 0, 0.1f);
                 CameraRig.I.Shake(0.15f + t * 0.08f);
-                if (Count >= 25 && Tiers[t].at == 25) OnMilestone?.Invoke("OVERDRIVE! +20% ROF", Tiers[t].col);
-                else if (Count >= 50 && Tiers[t].at == 50) OnMilestone?.Invoke("MASSACRE! +35% ROF", Tiers[t].col);
             }
             else if (Count >= ShowAt && Count % 5 == 0) Sfx.I.Play("ui", 0.35f, 0.05f);
             return Mult;
         }
 
-        public void Tick(float dt, bool over)
+        public void Tick(float dt, bool over, bool compact = false)
         {
             if (Count > 0 && !over)
             {
@@ -106,15 +114,23 @@ namespace Ashfall
                 _lastShownCount = Count; _lastShownTier = _tier;
                 _num.text = $"x{Count}";
                 _num.color = col;
-                _label.text = _tier >= 0 ? Tiers[_tier].name : "COMBO";
+                _label.text = _boostsFireRate && _tier == 1 ? "OVERDRIVE" : _tier >= 0 ? Tiers[_tier].name : "COMBO";
                 _label.color = _tier >= 0 ? col : Art.Orange;
-                _bonus.text = Overdrive ? $"OVERDRIVE ROF x{FireRateBonus:0.00} · REWARD x{Mult:0.0#}" : $"KILL REWARDS x{Mult:0.0#}";
+                _bonus.text = $"KILL REWARDS x{Mult:0.0#}";
+                if (_boostsFireRate)
+                {
+                    _boostPlate.gameObject.SetActive(FireRateBonus > 1f);
+                    _boostPlate.color = col;
+                    _boost.text = Count >= 50 ? "+35% FIRE RATE" : "+20% FIRE RATE";
+                }
             }
             _timer.fillAmount = Mathf.Clamp01(_left / _window);
             _timer.color = _left < 0.8f ? Art.Red : col;
             _pop = Mathf.Max(0, _pop - dt * 5);
             float shake = _left < 0.8f ? Mathf.Sin(Time.time * 40) * 0.03f : 0;
-            _rt.localScale = Vector3.one * (1 + _pop * 0.18f);
+            _compact = Mathf.MoveTowards(_compact, compact ? 1f : 0f, dt * 5f);
+            _rt.localScale = Vector3.one * Mathf.Lerp(1 + _pop * 0.18f, 0.73f, _compact);
+            _bonus.enabled = _compact < 0.5f;
             _rt.localRotation = Quaternion.Euler(0, 0, 4 + shake * 60);
         }
     }

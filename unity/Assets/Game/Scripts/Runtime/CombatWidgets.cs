@@ -37,7 +37,11 @@ namespace Ashfall
         public BattleBanner(Transform full, float fontSize = 110f)
         {
             _banner = UI.Title(full, "", fontSize, Art.Orange);
-            _banner.rectTransform.HStretch(0.58f, 200);
+            _banner.rectTransform.HStretch(0.58f, 200, 0, 88);
+            _banner.enableAutoSizing = true;
+            _banner.fontSizeMin = 30;
+            _banner.fontSizeMax = fontSize;
+            _banner.textWrappingMode = TextWrappingModes.NoWrap;
             UI.SubCanvas(_banner.rectTransform, raycast: false);
             _banner.fontStyle = FontStyles.Bold | FontStyles.Italic;
             _banner.gameObject.SetActive(false);
@@ -54,7 +58,7 @@ namespace Ashfall
             {
                 t += Time.deltaTime;
                 float k = t / time;
-                _banner.rectTransform.localScale = Vector3.one * (k < 0.15f ? Mathf.Lerp(2f, 1f, k / 0.15f) : 1f + (k - 0.15f) * 0.05f);
+                _banner.rectTransform.localScale = Vector3.one * (k < 0.15f ? Mathf.Lerp(1.12f, 1f, k / 0.15f) : 1f + (k - 0.15f) * 0.05f);
                 _banner.alpha = k < 0.1f ? k / 0.1f : k > 0.85f ? (1 - k) / 0.15f : 1;
                 yield return null;
             }
@@ -171,7 +175,7 @@ namespace Ashfall
                 var rib = UI.Img(f.transform, Art.Rounded, Art.Orange, "ribbon");
                 rib.rectTransform.At(0.5f, 1, 130, 44, 0, 18);
                 card.Ribbon = rib.rectTransform;
-                var st = UI.Txt(rib.transform, "TAP!", 26, new Color(0.08f, 0.05f, 0.02f), TextAlignmentOptions.Center, true);
+                var st = UI.Txt(rib.transform, "READY", 24, new Color(0.08f, 0.05f, 0.02f), TextAlignmentOptions.Center, true);
                 st.rectTransform.Fill();
                 st.characterSpacing = 6;
                 var cc = card;
@@ -188,7 +192,7 @@ namespace Ashfall
 
         void TryFire(Card c)
         {
-            if (c.Energy < 100f || _over) return;
+            if (c.Energy < 100f || _over || Time.timeScale == 0f) return;
             c.Energy = 0f;
             _onUlt?.Invoke(c.Hero);
         }
@@ -214,7 +218,7 @@ namespace Ashfall
                 {
                     c.Pop = 1f;
                     c.ShineT = 0f;
-                    if (!over) Sfx.I?.Play("ui", 0.45f, 0.05f, 0.2f);
+                    if (!autoUlt) Sfx.I?.Play("ready", 0.7f, 0f, 0.6f);
                 }
                 c.WasReady = ready;
 
@@ -306,6 +310,7 @@ namespace Ashfall
         {
             if (_modal != null) UnityEngine.Object.Destroy(_modal);
             var dim = UI.Img(_root, Art.White, new Color(0, 0, 0, 0.75f), "pauseModal");
+            dim.raycastTarget = true;
             dim.type = Image.Type.Simple; dim.rectTransform.Fill();
             _modal = dim.gameObject;
             var p = UI.Panel(dim.transform, Art.Panel, true);
@@ -354,7 +359,9 @@ namespace Ashfall
 
         public void Close()
         {
-            if (_modal != null) { UnityEngine.Object.Destroy(_modal); _modal = null; }
+            if (_modal == null) return;
+            UnityEngine.Object.Destroy(_modal);
+            _modal = null;
             _retreatArmed = false;
             Time.timeScale = 1f;
         }

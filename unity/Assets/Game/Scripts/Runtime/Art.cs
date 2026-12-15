@@ -9,7 +9,7 @@ namespace Ashfall
         static readonly Dictionary<string, Sprite> _cache = new Dictionary<string, Sprite>();
 
         public static Material Additive, AdditiveHot, Unlit, Lit;
-        public static Sprite Glow, Dot, Smoke, Streak, Ring, Shadow, Splat, White, Rounded, RoundedBorder, Gradient, Circle, Crack, Hex;
+        public static Sprite Glow, Dot, Smoke, Streak, Ring, Shadow, Splat, White, Rounded, RoundedBorder, Gradient, Circle, Crack, Hex, Star;
 
         public static readonly Color Orange = new Color(1f, 0.56f, 0.16f);
         public static readonly Color Teal = new Color(0.26f, 0.86f, 0.84f);
@@ -31,6 +31,16 @@ namespace Ashfall
             Glow = Make("glow", 128, (x, y) => { float d = R(x, y); return new Color(1, 1, 1, Mathf.Pow(Mathf.Clamp01(1 - d), 2.2f)); });
             Dot = Make("dot", 64, (x, y) => { float d = R(x, y); return new Color(1, 1, 1, Mathf.Clamp01((1 - d) * 4f)); });
             Circle = Make("circle", 256, (x, y) => { float d = R(x, y); return new Color(1, 1, 1, Mathf.Clamp01((1 - d) * 60f)); });
+            // Fold the angle into one half-point, then test against its straight edge.
+            // The Android TMP atlas doesn't include the rating glyphs.
+            Star = Make("rating", 96, (x, y) =>
+            {
+                const float step = Mathf.PI / 5f;
+                float a = Mathf.Abs(Mathf.Repeat(Mathf.Atan2(x - 0.5f, y - 0.5f) + step, 2f * step) - step);
+                float d = R(x, y);
+                float edge = 0.97f - d * (Mathf.Cos(a) + 2.37f * Mathf.Sin(a));
+                return new Color(1, 1, 1, Mathf.Clamp01(edge * 21f + 0.5f));
+            });
             Smoke = Make("smoke", 128, (x, y) =>
             {
                 float d = R(x, y);

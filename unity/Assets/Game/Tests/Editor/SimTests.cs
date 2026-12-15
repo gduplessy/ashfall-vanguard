@@ -5,6 +5,33 @@ using NUnit.Framework;
 
 public class SimTests
 {
+    [TestCase(true)]
+    [TestCase(false)]
+    public void RescueCrossingsMirrorWithoutPenalizingTheSafeGap(bool left)
+    {
+        float side = left ? -1f : 1f;
+        Assert.AreEqual(3, CombatTuning.CrossingDelta(side * 2.8f, left, false));
+        Assert.AreEqual(6, CombatTuning.CrossingDelta(side * CombatTuning.RescueLaneX, left, true));
+        Assert.AreEqual(0, CombatTuning.CrossingDelta(0f, left, true));
+        Assert.AreEqual(0, CombatTuning.CrossingDelta(-side * 0.55f, left, false));
+        Assert.AreEqual(-3, CombatTuning.CrossingDelta(-side * 0.65f, left, false));
+        Assert.AreEqual(-3, CombatTuning.CrossingDelta(-side * 2.8f, left, true));
+    }
+
+    [Test]
+    public void FrontRankResolvesOccupiedLaneWhileTheGapAllowsLateSteering()
+    {
+        Assert.IsTrue(CombatTuning.CrossingReached(2.5f, 2.85f, 6));
+        Assert.IsFalse(CombatTuning.CrossingReached(2.7f, 2.85f, 6));
+        Assert.IsTrue(CombatTuning.CrossingReached(2.5f, 2.85f, -3));
+        Assert.IsFalse(CombatTuning.CrossingReached(2.7f, 2.85f, -3));
+        Assert.IsFalse(CombatTuning.CrossingReached(2.5f, 2.85f, 0));
+        Assert.IsTrue(CombatTuning.CrossingReached(0.5f, 2.85f, 0));
+        Assert.IsFalse(CombatTuning.CrossingReached(0.6f, 2.85f, 0));
+        Assert.IsTrue(CombatTuning.CrossingReached(0.55f, 2.85f, -3));
+        Assert.IsTrue(CombatTuning.CrossingReached(-1.2f, 0.8f, 3));
+    }
+
     [Test]
     public void CounterTriangle()
     {

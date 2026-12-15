@@ -22,6 +22,9 @@ namespace Ashfall
 
         public static void Load()
         {
+#if ASHFALL_PREVIEW && UNITY_STANDALONE_WIN
+            if (PreviewReplay.Recording) { Current = NewGame(); Current.Sanitize(); return; }
+#endif
             var json = PlayerPrefs.GetString(Key, "");
             if (string.IsNullOrEmpty(json))
             {
@@ -52,7 +55,14 @@ namespace Ashfall
             Load();
         }
 
-        public void Save() { PlayerPrefs.SetString(Key, JsonUtility.ToJson(this)); PlayerPrefs.Save(); }
+        public void Save()
+        {
+#if ASHFALL_PREVIEW && UNITY_STANDALONE_WIN
+            if (PreviewReplay.Recording) return;
+#endif
+            PlayerPrefs.SetString(Key, JsonUtility.ToJson(this));
+            PlayerPrefs.Save();
+        }
 
         static SaveData NewGame()
         {
