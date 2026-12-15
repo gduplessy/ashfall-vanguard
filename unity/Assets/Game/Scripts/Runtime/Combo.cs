@@ -57,22 +57,25 @@ namespace Ashfall
             _num.fontStyle = FontStyles.Bold | FontStyles.Italic;
             _num.outlineWidth = 0.22f; _num.outlineColor = new Color32(0, 0, 0, 255);
 
-            _label = UI.Txt(_rt, "COMBO", 30, Art.Orange, TextAlignmentOptions.Left, true);
-            _label.rectTransform.At(0, 1, 320, 38, 6, -104); _label.rectTransform.pivot = new Vector2(0, 1);
-            _label.characterSpacing = 6; _label.outlineWidth = 0.2f; _label.outlineColor = new Color32(0, 0, 0, 255);
+            // Tier name is the payoff word: big enough to read at phone scale even in compact mode (x0.73).
+            _label = UI.Txt(_rt, "COMBO", 40, Art.Orange, TextAlignmentOptions.Left, true);
+            _label.rectTransform.At(0, 1, 330, 48, 6, -102); _label.rectTransform.pivot = new Vector2(0, 1);
+            _label.textWrappingMode = TextWrappingModes.NoWrap;
+            _label.enableAutoSizing = true; _label.fontSizeMin = 26; _label.fontSizeMax = 40;
+            _label.characterSpacing = 5; _label.outlineWidth = 0.26f; _label.outlineColor = new Color32(0, 0, 0, 255);
 
             var track = UI.Img(_rt, Art.Rounded, new Color(0, 0, 0, 0.7f), "track");
-            track.rectTransform.At(0, 1, 220, 12, 6, -146); track.rectTransform.pivot = new Vector2(0, 1);
+            track.rectTransform.At(0, 1, 220, 12, 6, -154); track.rectTransform.pivot = new Vector2(0, 1);
             _timer = UI.Img(track.transform, Art.White, Art.Orange, "t");
             _timer.type = Image.Type.Filled; _timer.fillMethod = Image.FillMethod.Horizontal; _timer.rectTransform.Fill(2, 2, 2, 2);
 
             _bonus = UI.Txt(_rt, "", 20, new Color(1, 1, 1, 0.75f), TextAlignmentOptions.Left, true);
-            _bonus.rectTransform.At(0, 1, 320, 26, 6, -162); _bonus.rectTransform.pivot = new Vector2(0, 1);
+            _bonus.rectTransform.At(0, 1, 320, 26, 6, -170); _bonus.rectTransform.pivot = new Vector2(0, 1);
             _bonus.characterSpacing = 3;
             if (_boostsFireRate)
             {
                 _boostPlate = UI.Img(_rt, Art.Rounded, Art.Orange, "overdrive");
-                _boostPlate.rectTransform.At(0, 1, 256, 46, 4, -198);
+                _boostPlate.rectTransform.At(0, 1, 256, 46, 4, -206);
                 _boost = UI.Txt(_boostPlate.transform, "", 26, Color.black, TextAlignmentOptions.Center, true);
                 _boost.rectTransform.Fill();
                 _boostPlate.gameObject.SetActive(false);

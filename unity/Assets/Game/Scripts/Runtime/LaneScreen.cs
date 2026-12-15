@@ -122,6 +122,9 @@ namespace Ashfall
         }
         readonly MarchPose[] _marchPoses = new MarchPose[MaxFigures];
         readonly SpriteRenderer[] _shoulderLights = new SpriteRenderer[MaxFigures];
+        readonly SpriteRenderer[] _figShadows = new SpriteRenderer[MaxFigures];
+        SpriteRenderer _squadShadow, _aimLight;
+        Vector2 _aimFocus; bool _aimHasTarget; float _aimAngle, _aimLen = 6f, _aimFade;
         Vector2 _rankExtent;
         Vector2 _roadblockEdge;
         // Move rank assignments only. Renderers and their child effects stay paired for life.
@@ -276,8 +279,27 @@ namespace Ashfall
             var key = new GameObject("squadGlow").AddComponent<SpriteRenderer>();
             key.transform.SetParent(_world, false);
             key.sprite = Art.Glow; key.sharedMaterial = Art.Additive; key.sortingOrder = -31500;
-            key.color = new Color(0.02f, 0.5f, 1f, 0.42f); key.transform.localScale = Vector3.one * 9f;
+            // A tight cool pool marks the squad without washing the road and the troops in blue.
+            key.color = new Color(0.08f, 0.55f, 1f, 0.24f); key.transform.localScale = new Vector3(6.2f, 4.6f, 1f);
             key.gameObject.AddComponent<FollowSquad>().Screen = this;
+
+            // Ground the formation: one soft contact shadow under the whole squad...
+            _squadShadow = new GameObject("squad shadow").AddComponent<SpriteRenderer>();
+            _squadShadow.transform.SetParent(_world, false);
+            _squadShadow.sprite = Art.Shadow; _squadShadow.sharedMaterial = Art.Unlit; _squadShadow.sortingOrder = -28002;
+            _squadShadow.color = new Color(1f, 1f, 1f, 0.5f);
+            // ...and a directional flashlight beam that follows the volley, so the engagement zone ahead is lit.
+            _aimLight = new GameObject("aim light").AddComponent<SpriteRenderer>();
+            _aimLight.transform.SetParent(_world, false);
+            _aimLight.sprite = Art.Glow; _aimLight.sharedMaterial = Art.Additive; _aimLight.sortingOrder = -31400;
+            _aimLight.color = new Color(0f, 0f, 0f, 0f);
+            // Distant smoke haze behind the top HUD instead of a black cut-off.
+            var haze = new GameObject("top haze").AddComponent<SpriteRenderer>();
+            haze.transform.SetParent(_world, false);
+            haze.sprite = Art.Gradient; haze.sharedMaterial = Art.Unlit; haze.sortingOrder = -29500;
+            haze.color = new Color(0.2f, 0.155f, 0.135f, 0.62f);
+            haze.transform.position = new Vector3(cam.transform.position.x, cam.transform.position.y + cam.orthographicSize - 3.2f, 0f);
+            haze.transform.localScale = new Vector3(w * 1.3f, 6.4f, 1f);
 
             // Keep the whole formation legible on the wet road, even as it doubles in size.
             var halo = new GameObject("squad perimeter").AddComponent<SpriteRenderer>();
@@ -307,6 +329,12 @@ namespace Ashfall
                 light.transform.SetParent(go.transform, false);
                 light.sprite = Art.Streak; light.sharedMaterial = Art.Additive; light.sortingOrder = 790;
                 _shoulderLights[i] = light;
+                // Per-soldier contact shadow, pooled with the figure.
+                var feet = new GameObject("feet shadow").AddComponent<SpriteRenderer>();
+                feet.transform.SetParent(go.transform, false);
+                feet.sprite = Art.Shadow; feet.sharedMaterial = Art.Unlit; feet.sortingOrder = -28000;
+                feet.color = new Color(1f, 1f, 1f, 0.7f);
+                _figShadows[i] = feet;
                 go.SetActive(false);
                 _figureAtRank[i] = i;
                 _figs.Add(sr); _figPos.Add(new Vector2(0, DefaultSquadY - 12));
@@ -1279,7 +1307,7 @@ namespace Ashfall
             }
         }
 
-        static readonly Color MarchBlue = new Color(0.06f, 0.74f, 1f, 0.42f);
+        static readonly Color MarchBlue = new Color(0.1f, 0.78f, 1f, 0.6f);
         static readonly Color JoinGreen = new Color(0.22f, 1f, 0.36f, 0.8f);
         static readonly Color LossRed = new Color(1f, 0.08f, 0.025f, 0.87f);
 
@@ -1392,6 +1420,7 @@ namespace Ashfall
             Color signal = LossRed;
             signal.a *= fade;
             _shoulderLights[i].color = signal;
+            _figShadows[i].color = new Color(1f, 1f, 1f, 0.7f * fade * fade);
         }
 
         void UpdateFigures(float dt)
@@ -1477,7 +1506,12 @@ namespace Ashfall
                     float shoulder = rig ? 0.61f : brawler ? 0.8f : 0.65f;
                     float dx = brawler ? (sr.flipX ? 0.07f : -0.07f) : 0f;
                     stripe.localPosition = new Vector3(dx * size.y, shoulder * size.y, 0f);
-                    stripe.localScale = new Vector3(size.x * 0.88f, size.y * 0.22f, 1f);
+                    // A slim, crisp shoulder rim reads as a cool accent instead of a blue blob over the head.
+                    stripe.localScale = new Vector3(size.x * 0.64f, size.y * 0.115f, 1f);
+                    var feet = _figShadows[i];
+                    feet.transform.localPosition = new Vector3(0f, size.y * 0.02f, 0f);
+                    feet.transform.localScale = new Vector3(size.x * (rig ? 0.95f : 0.82f), size.x * 0.3f, 1f);
+                    feet.color = new Color(1f, 1f, 1f, 0.7f);
                     _marchPoses[i].Leaving = 0f;
                     _marchPoses[i].FallSide = 0f;
                     _marchPoses[i].FromRank = MarchRanks[rankIndex];
@@ -1514,6 +1548,39 @@ namespace Ashfall
                 _shoulderLights[i].color = Color.Lerp(MarchBlue, JoinGreen, join);
             }
             if (_shieldT > 0 && Random.value < 0.3f) Fx.I.Ring(SquadPos + Vector2.up * 0.4f, new Color(0.4f, 0.7f, 1f), CrowdRadius * 2, CrowdRadius * 2.4f, 0.3f);
+            UpdateLaneLights(dt, origin, span, visible);
+        }
+
+        // Visual only: formation contact shadow plus a flashlight beam that swings toward the current aim point.
+        void UpdateLaneLights(float dt, Vector2 origin, Vector2 span, int visible)
+        {
+            if (_squadShadow == null || _aimLight == null) return;
+            _squadShadow.enabled = visible > 0;
+            if (visible > 0)
+            {
+                _squadShadow.transform.position = new Vector3(origin.x, origin.y - 0.1f, 0f);
+                _squadShadow.transform.localScale = new Vector3(span.x * 2f + 1.5f, span.y * 2f + 1.1f, 1f);
+            }
+
+            var mode = Weapons[_weapon].Mode;
+            bool aimed = _aimHasTarget && mode != WeaponMode.Flame && mode != WeaponMode.Beam;
+            var from = new Vector2(origin.x, origin.y + span.y + 0.6f);
+            var to = aimed ? _aimFocus : new Vector2(origin.x, from.y + 7.5f);
+            var d = to - from;
+            float len = Mathf.Clamp(d.magnitude, 4f, 10.5f);
+            float ang = d.sqrMagnitude > 0.01f ? Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg - 90f : 0f;
+            ang = Mathf.Clamp(Mathf.DeltaAngle(0f, ang), -38f, 38f);
+            float k = 1f - Mathf.Exp(-dt * 7f);
+            _aimAngle = Mathf.LerpAngle(_aimAngle, ang, k);
+            _aimLen = Mathf.Lerp(_aimLen, len, k);
+            _aimFade = Mathf.MoveTowards(_aimFade, _over || visible == 0 ? 0f : aimed ? 1f : 0.6f, dt * 2.5f);
+            _aimLight.enabled = _aimFade > 0.01f;
+            if (!_aimLight.enabled) return;
+            var rot = Quaternion.Euler(0f, 0f, _aimAngle);
+            var center = from + (Vector2)(rot * Vector3.up) * (_aimLen * 0.5f);
+            _aimLight.transform.SetPositionAndRotation(new Vector3(center.x, center.y, 0f), rot);
+            _aimLight.transform.localScale = new Vector3(2.4f + span.x * 0.7f, _aimLen * 1.15f, 1f);
+            _aimLight.color = new Color(0.95f, 0.9f, 0.8f, 0.15f * _aimFade);
         }
 
         Bullet NextBullet()
@@ -1654,11 +1721,12 @@ namespace Ashfall
                 b.Vel = dir * w.Speed;
                 b.Dmg = dmg; b.Life = (dist + 1.2f) / w.Speed; b.Pierce = w.Pierce; b.Splash = w.Splash; b.Knockback = w.Knockback;
                 if (w.Pierce > 0) b.Hit.Clear();
-                b.Sr.color = w.Col;
                 bool rocket = w.Splash > 0;
                 bool rail = w.Mode == WeaponMode.Rail;
+                // Slim, slightly amber tracers stay as individual rounds instead of blooming into white bars.
+                b.Sr.color = rocket ? w.Col : new Color(w.Col.r, w.Col.g * 0.9f, w.Col.b * 0.72f, 0.8f);
                 b.Sr.sprite = rocket ? Art.Glow : Art.Streak;
-                b.T.localScale = rocket ? new Vector3(0.45f, 0.45f, 1) : rail ? new Vector3(1.5f, 0.24f, 1) : new Vector3(0.5f + w.Speed * 0.012f, 0.16f, 1);
+                b.T.localScale = rocket ? new Vector3(0.45f, 0.45f, 1) : rail ? new Vector3(1.4f, 0.15f, 1) : new Vector3(0.44f + w.Speed * 0.011f, 0.095f, 1);
                 b.T.rotation = Quaternion.Euler(0, 0, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg);
                 if (r < 6 / groups) Fx.I.MuzzleFlash(from, dir);
             }
@@ -1766,6 +1834,7 @@ namespace Ashfall
                 if (score < best) { best = score; pick = p; }
             }
             var target = pick ?? new Vector2(_squadX, _squadY + range * 0.85f);
+            _aimHasTarget = pick.HasValue; _aimFocus = target;
             if (_reticle)
             {
                 _reticle.enabled = pick.HasValue;
@@ -2651,7 +2720,7 @@ namespace Ashfall
         void BuildHud()
         {
             var root = GameBoot.I.UiRoot; var full = GameBoot.I.UiFull;
-            var topShade = UI.Img(full, Art.Gradient, new Color(0, 0, 0, 0.75f), "topShade"); topShade.type = Image.Type.Simple; topShade.rectTransform.HStretch(1, 420);
+            var topShade = UI.Img(full, Art.Gradient, new Color(0, 0, 0, 0.6f), "topShade"); topShade.type = Image.Type.Simple; topShade.rectTransform.HStretch(1, 420);
             UI.BottomShade(full, 520, 0.85f);
 
             // ---- Route progress: zone name, track with squad marker and alpha skull at the end ----
