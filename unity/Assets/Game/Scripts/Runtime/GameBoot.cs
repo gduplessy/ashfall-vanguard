@@ -38,6 +38,7 @@ namespace Ashfall
             var sfx = gameObject.AddComponent<Sfx>();
             sfx.Muted = SaveData.Current.muted;
             ShowMenu();
+            ShotDirector.TryStart(gameObject);
         }
 
         void BuildCamera()
