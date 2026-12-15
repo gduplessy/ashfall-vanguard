@@ -310,6 +310,37 @@ def finalize_lane(lane, rnd, msg):
     log(f"lane {lane} kept={len(kept)} dropped={dropped} :: {changelog}")
     return {"changelog": changelog, "kept": kept, "dropped": dropped, "request": req.group(1).strip() if req else None}
 
+def finalize_inplace(rnd, msgs):
+    """Single-worktree mode: builders edited their own files directly in ROOT. Commit each lane's owned files
+    separately (so a lane can be reverted alone); report and restore anything no lane owns."""
+    changed = [l[3:].strip().strip('"') for l in git("status", "--porcelain", "-uall").splitlines()]
+    changed = [p for p in changed if not p.startswith(("gauntlet-runs/", "refs/", "logs/", "Builds/"))]
+    res, claimed = {}, set()
+    for lane in LANES["lanes"]:
+        mine = [p for p in changed if owned_inplace(lane, p)]
+        claimed |= set(mine)
+        msg = msgs.get(lane, "")
+        m = re.search(r"CHANGELOG:\s*(.+)", msg); changelog = m.group(1).strip() if m else "(no changelog)"
+        req = re.search(r"INTEGRATOR REQUEST:\s*(.+)", msg)
+        sha = None
+        if mine:
+            git("add", "-A", "--", *mine)
+            git("commit", "-m", f"gauntlet({lane}) r{rnd}: {changelog}"[:300], "--", *mine)
+            sha = git("rev-parse", "HEAD")
+        res[lane] = {"changelog": changelog, "kept": mine, "dropped": [], "request": req.group(1).strip() if req else None, "sha": sha}
+        log(f"lane {lane} committed {len(mine)} files :: {changelog}")
+    stray = [p for p in changed if p not in claimed]
+    if stray: log("UNOWNED changes left uncommitted for review:", stray)
+    return res
+
+def owned_inplace(lane, path):
+    cfg = LANES["lanes"][lane]
+    if any(path.startswith(l) for l in LANES["locked"]): return False
+    base = path[:-5] if path.endswith(".meta") else path
+    if base in cfg["owns"]: return True
+    name = Path(base).name
+    return path.startswith("unity/Assets/Game/") and (name.startswith(f"{lane}_") or name.startswith(lane.capitalize()))
+
 def run_builder(lane, st, shots_dir, rnd):
     """Codex builder: persistent thread per lane, resumed every round."""
     L = st["lanes"][lane]
@@ -343,6 +374,10 @@ def cmd_prep(first):
 
 # ------------------------------------------------------------------ round
 
+def revert(sha, inplace):
+    if inplace: git("revert", "--no-edit", sha)
+    else: git("revert", "-m", "1", "--no-edit", sha)
+
 def lane_of_error(err):
     for lane, cfg in LANES["lanes"].items():
         for p in cfg["owns"]:
@@ -351,7 +386,7 @@ def lane_of_error(err):
         if m and (m.group(1).startswith(lane + "_") or m.group(1).startswith(lane.capitalize())): return lane
     return None
 
-def do_round(external=False):
+def do_round(external=False, inplace=False):
     st = load_state()
     rnd = st["round"] + 1
     prev = st["rounds"][-1] if st["rounds"] else None
@@ -364,7 +399,13 @@ def do_round(external=False):
     if not active: log("all lanes beat the bar"); return
     base = git("rev-parse", "HEAD")
     log(f"=== ROUND {rnd} lanes={active} base={base[:8]}")
-    if external:
+    if inplace:
+        msgs = {}
+        for lane in active:
+            f = RUNS / "builders" / f"r{rnd:03d}-{lane}.txt"
+            msgs[lane] = f.read_text(encoding="utf-8", errors="replace") if f.exists() else ""
+        bres = finalize_inplace(rnd, msgs)
+    elif external:
         # Builders already ran in the lane worktrees (prepared by `prep`); just enforce ownership + commit.
         bres = {}
         for lane in active:
@@ -378,6 +419,9 @@ def do_round(external=False):
 
     merges = {}
     for lane in active:
+        if inplace:
+            if bres[lane].get("sha"): merges[lane] = bres[lane]["sha"]
+            continue
         if not bres[lane]["kept"]: continue
         r = sh(["git", "merge", "--no-ff", "-m", f"gauntlet: merge {lane} r{rnd}", f"gauntlet/{lane}"], check=False)
         if r.returncode != 0:
@@ -394,7 +438,7 @@ def do_round(external=False):
         for lane in guilty:
             compile_errors[lane] = [e for e in errs if lane_of_error(e) in (lane, None)]
             if lane in merges:
-                git("revert", "-m", "1", "--no-edit", merges.pop(lane)); log("reverted (compile)", lane)
+                revert(merges.pop(lane), inplace); log("reverted (compile)", lane)
         ok, errs = build_shots(f"build-r{rnd:03d}-retry{attempts}.log")
     if not ok: raise SystemExit("build still failing after reverts:\n" + "\n".join(errs))
 
@@ -407,7 +451,7 @@ def do_round(external=False):
         j = jres[lane]
         regressed = bool(j.get("regress")) and lane in merges
         if regressed:
-            git("revert", "-m", "1", "--no-edit", merges.pop(lane)); log("reverted (regression)", lane)
+            revert(merges.pop(lane), inplace); log("reverted (regression)", lane)
         L = st["lanes"][lane]
         if j["beats_bar"] and not regressed:
             L["wins"] += 1
@@ -457,7 +501,7 @@ def cmd_sheet(a):
 def main():
     p = argparse.ArgumentParser(); sp = p.add_subparsers(dest="cmd", required=True)
     c = sp.add_parser("capture"); c.add_argument("--tag", default="manual"); c.add_argument("--no-build", action="store_true")
-    rr = sp.add_parser("round"); rr.add_argument("--external", action="store_true")
+    rr = sp.add_parser("round"); rr.add_argument("--external", action="store_true"); rr.add_argument("--inplace", action="store_true")
     pp = sp.add_parser("prep"); pp.add_argument("--first", action="store_true")
     r = sp.add_parser("refs"); r.add_argument("--id", required=True); r.add_argument("--tag", required=True)
     r.add_argument("--start", type=int, default=0); r.add_argument("--end", type=int, default=60); r.add_argument("--every", type=float, default=4)
@@ -468,7 +512,7 @@ def main():
             ok, errs = build_shots(f"build-{a.tag}.log")
             if not ok: raise SystemExit("\n".join(errs) or "build failed")
         capture(a.tag)
-    elif a.cmd == "round": do_round(a.external)
+    elif a.cmd == "round": do_round(a.external, a.inplace)
     elif a.cmd == "prep": cmd_prep(a.first)
     elif a.cmd == "refs": cmd_refs(a)
     elif a.cmd == "sheet": cmd_sheet(a)
