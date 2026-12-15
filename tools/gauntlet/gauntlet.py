@@ -139,9 +139,12 @@ Image A and Image B are each one frame from a different portrait-orientation mob
 (squad of survivors vs. zombie hordes and mutant bosses; screen type: {kind}).
 Both are letterboxed onto the same dark canvas: ignore the padding, resolution, compression, the language of any text,
 and any video overlays (facecams, channel logos, subtitles, recording UI).
-Decide which frame looks like the higher-quality, more polished, more exciting game that a player would rather
-download and keep playing. Weigh: art and rendering quality, lighting and depth, VFX and spectacle, UI craft and
-hierarchy, readability of the action, cohesion of art direction. You MUST pick one. Do not reward familiarity,
+Judge each frame exactly as a player sees it on a ~6.3-inch Android phone held in portrait at arm's length:
+text or icons too small to read at that size, cramped touch targets, UI under the status bar/notch or gesture bar,
+and action too tiny to follow on a phone are real flaws.
+Decide which frame looks like the higher-quality, more polished, more exciting mobile game that a player would rather
+download from Google Play and keep playing. Weigh: art and rendering quality, lighting and depth, VFX and spectacle,
+UI craft and hierarchy, readability of the action on a small screen, cohesion of art direction. You MUST pick one. Do not reward familiarity,
 do not give ties, praise is useless. Then for EACH image name the single biggest concrete, fixable visual gap.
 Respond only with the JSON schema."""
 
@@ -239,7 +242,15 @@ OWNERSHIP (hard rule, enforced by the integrator; violating edits are discarded)
   "INTEGRATOR REQUEST:".
 You have image generation: you may create new transparent-PNG art (match the style prompts in art/gen_assets.sh).
 You cannot run Unity here; write code that compiles against Unity 6 / C# 9 on the first try (no new packages).
-Performance: 120 fps on a Pixel-class phone; no per-frame allocations or LINQ in Update loops; pool what you spawn.
+THIS IS A PORTRAIT ANDROID PHONE GAME (target: Pixel 11 Pro, 1280x2856, Vulkan, IL2CPP ARM64, 120 Hz). The screenshots
+come from a desktop capture build only for convenience; every decision must be right for a phone in hand:
+  - legible at phone size (body text >= ~28 px at 1080-wide reference, key numbers bigger), touch targets >= 48dp,
+    primary actions in the thumb zone, respect the safe area (notch, status bar, gesture bar);
+  - 120 fps without thermal throttling: no per-frame allocations or LINQ in Update loops, pool what you spawn, cap
+    overdraw from stacked additive/full-screen sprites, keep particle counts and canvas rebuilds low;
+  - texture memory and APK size matter: reuse/atlas sprites, generate new art at the smallest size that stays crisp
+    (ArtPostprocessor applies ASTC), never add uncompressed full-screen textures casually;
+  - touch input only (EnhancedTouch / uGUI); no hover states, no keyboard/mouse assumptions.
 Ship small: each round make the 1-3 highest-impact visible improvements, fully finished, not half-started epics.
 """
     fb = ""
