@@ -177,7 +177,9 @@ namespace Ashfall
         float _rigShare;
 
         // HUD
-        TextMeshProUGUI _weaponLbl, _progressLbl, _bossName;
+        const int FrenzyPercent = 45;
+        int _shownFrenzy, _shownShield;
+        TextMeshProUGUI _loadoutCaption, _weaponLbl, _progressLbl, _bossName;
         Image _progress, _weaponIcon, _bossBar, _flash;
         RectTransform _marker, _buffRow;
         CanvasGroup _loadout;
@@ -879,8 +881,10 @@ namespace Ashfall
             var go = new GameObject("gate"); go.transform.SetParent(_world, false);
             go.transform.position = new Vector3(0, opening ? 9.4f : 13.5f, 0);
             var g = new Gate { T = go.transform, Support = support };
-            g.L = MakeHalf(go.transform, -RoadHalf, 0, a.Item1, a.Item2);
-            g.R = MakeHalf(go.transform, 0, RoadHalf, b.Item1, b.Item2);
+            // Keep arithmetic and support labels aligned when they share a gate.
+            float height = support ? 0.98f : 1.38f;
+            g.L = MakeHalf(go.transform, -RoadHalf, 0, a.Item1, a.Item2, height);
+            g.R = MakeHalf(go.transform, 0, RoadHalf, b.Item1, b.Item2, height);
             g.Posts = AddGatePosts(go.transform, Art.Get("prop_gate_post"));
             if (support && g.Posts) g.Posts.localScale = new Vector3(1f, 0.73f, 1f);
             _gates.Add(g);
@@ -931,10 +935,8 @@ namespace Ashfall
             return group;
         }
 
-        GateHalf MakeHalf(Transform parent, float x0, float x1, char op, int value)
+        GateHalf MakeHalf(Transform parent, float x0, float x1, char op, int value, float height)
         {
-            // Support labels fit on a shorter panel. Keep the lettering at full scale.
-            float height = op == 'F' || op == 'S' ? 0.98f : 1.38f;
             var h = new GateHalf { Op = op, Value = value, X0 = x0, X1 = x1 };
             var p = new GameObject("panel").AddComponent<SpriteRenderer>();
             p.transform.SetParent(parent, false);
@@ -1523,7 +1525,7 @@ namespace Ashfall
         void Fire(float dt)
         {
             var w = Weapons[_weapon];
-            float fr = _fireRate * (_warcryT > 0 ? 2f : 1f) * (_frenzyT > 0 ? 1.45f : 1f) * (_combo != null ? _combo.FireRateBonus : 1f);
+            float fr = _fireRate * (_warcryT > 0 ? 2f : 1f) * (_frenzyT > 0 ? 1f + FrenzyPercent / 100f : 1f) * (_combo != null ? _combo.FireRateBonus : 1f);
             if (w.Mode == WeaponMode.Minigun)
             {
                 bool hasTarget = false;
@@ -2649,7 +2651,8 @@ namespace Ashfall
             var accent = UI.Img(wp.transform, Art.White, Art.Orange, "accent"); accent.type = Image.Type.Simple; accent.rectTransform.anchorMin = new Vector2(0, 0); accent.rectTransform.anchorMax = new Vector2(0, 1); accent.rectTransform.sizeDelta = new Vector2(6, -24); accent.rectTransform.anchoredPosition = new Vector2(3, 0);
             var slot = UI.Panel(wp.transform, new Color(1, 1, 1, 0.05f), true); slot.rectTransform.At(0, 0.5f, 108, 108, 18, 0);
             _weaponIcon = UI.Pic(slot.transform, null, "icon"); _weaponIcon.rectTransform.Fill(8, 8, 8, 8);
-            UI.Label(wp.transform, "Weapon").rectTransform.At(0, 1, 300, 24, 142, -14);
+            _loadoutCaption = UI.Label(wp.transform, "Weapon", size: 23);
+            _loadoutCaption.rectTransform.At(0, 1, 364, 28, 142, -10);
             _weaponLbl = UI.Txt(wp.transform, "", 32, Color.white, TextAlignmentOptions.Left, true); _weaponLbl.rectTransform.At(0, 1, 360, 40, 142, -38);
             _weaponLbl.textWrappingMode = TextWrappingModes.NoWrap; _weaponLbl.enableAutoSizing = true; _weaponLbl.fontSizeMin = 20; _weaponLbl.fontSizeMax = 32;
             for (int i = 0; i <= MaxWeaponTier; i++)
@@ -2738,6 +2741,22 @@ namespace Ashfall
                 _weaponIcon.sprite = Art.GetWithFallback(w.Icon, w.FallbackIcon);
                 _weaponLbl.text = w.Name.ToUpperInvariant();
                 for (int i = 0; i < _pips.Count; i++) _pips[i].color = i <= w.Tier ? w.Col : new Color(1, 1, 1, 0.15f);
+            }
+            // Replace the generic caption only while support is active.
+            // Read the gameplay clocks so pauses and extensions stay in sync.
+            int frenzy = Mathf.CeilToInt(Mathf.Max(0f, _frenzyT));
+            int shield = Mathf.CeilToInt(Mathf.Max(0f, _shieldT));
+            if (frenzy != _shownFrenzy || shield != _shownShield)
+            {
+                _shownFrenzy = frenzy;
+                _shownShield = shield;
+                if (frenzy > 0 && shield > 0)
+                    _loadoutCaption.SetText("<color=#FFD25A>+{0}% {1}s</color>  <color=#64DFFF>SHIELD {2}s</color>", (float)FrenzyPercent, frenzy, shield);
+                else if (frenzy > 0)
+                    _loadoutCaption.SetText("<color=#FFD25A>+{0}% FIRE RATE   {1}s</color>", (float)FrenzyPercent, frenzy);
+                else if (shield > 0)
+                    _loadoutCaption.SetText("<color=#64DFFF>SHIELDED   {0}s</color>", shield);
+                else _loadoutCaption.text = "WEAPON";
             }
             var icon = _weaponIcon.rectTransform;
             if (icon.localScale.x > 1f) icon.localScale = Vector3.MoveTowards(icon.localScale, Vector3.one, Time.deltaTime * 2f);
