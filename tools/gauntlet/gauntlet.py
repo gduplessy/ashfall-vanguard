@@ -118,11 +118,17 @@ def codex(prompt, cwd, images=(), schema=None, out=None, ephemeral=False, resume
         if "usage limit" not in r.stdout or '"turn.completed"' in r.stdout: break
         # Plan quota exhausted: sleep until the reset time Codex reports (fallback 15 min), then retry.
         wait = 900
-        m = re.search(r"try again at ([A-Z][a-z]{2}) (\d+)\w*, (\d{4}) (\d+):(\d+) (AM|PM)", r.stdout)
+        now = dt.datetime.now()
+        m = re.search(r"try again at (?:([A-Z][a-z]{2}) (\d+)\w*, (\d{4}) )?(\d+):(\d+) (AM|PM)", r.stdout)
         if m:
             try:
-                when = dt.datetime.strptime(f"{m.group(1)} {m.group(2)} {m.group(3)} {m.group(4)}:{m.group(5)} {m.group(6)}", "%b %d %Y %I:%M %p")
-                wait = max(60, (when - dt.datetime.now()).total_seconds() + 60)
+                hh = int(m.group(4)) % 12 + (12 if m.group(6) == "PM" else 0)
+                if m.group(1):
+                    when = dt.datetime.strptime(f"{m.group(1)} {m.group(2)} {m.group(3)}", "%b %d %Y").replace(hour=hh, minute=int(m.group(5)))
+                else:
+                    when = now.replace(hour=hh, minute=int(m.group(5)), second=0, microsecond=0)
+                    if when < now: when += dt.timedelta(days=1)
+                wait = max(60, (when - now).total_seconds() + 90)
             except ValueError: pass
         log(f"codex usage limit hit; sleeping {wait/60:.0f} min (attempt {attempt+1})")
         time.sleep(wait)
