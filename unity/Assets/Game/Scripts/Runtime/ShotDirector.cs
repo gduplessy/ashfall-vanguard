@@ -2,6 +2,8 @@ using System;
 using System.Collections;
 using System.IO;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 
 namespace Ashfall
 {
@@ -50,22 +52,51 @@ namespace Ashfall
             g.ShowMap(); yield return Wait(1.5f); yield return Shot("map");
             g.ShowFormation(3); yield return Wait(1.2f); yield return Shot("formation");
 
-            g.ShowBattle(3);
+            // Lane battles need steering (gates, rescues, roadblocks); an idle squad dies in seconds.
+            // Zone 1 + the same drag trace the gameplay preview harness uses (PreviewReplay) keeps runs comparable.
+            g.ShowBattle(1);
+            var steer = StartCoroutine(SteerLane(15f));
             yield return Wait(2.0f); yield return Shot("lane_open");
             yield return Wait(5.0f); yield return Shot("lane_clash");
-            yield return Wait(7.0f); yield return Shot("lane_late");
+            yield return Wait(6.5f); yield return Shot("lane_late");
+            StopCoroutine(steer); Release();
 
             g.ShowBattle(5);
             yield return Wait(3.0f); yield return Shot("arena_open");
             yield return Wait(7.0f); yield return Shot("arena_fight");
 
             g.ShowEndlessBattle();
+            steer = StartCoroutine(SteerLane(12f));
             yield return Wait(10.0f); yield return Shot("endless");
+            StopCoroutine(steer); Release();
 
             _manifest.Append("{\"id\":\"_end\"}\n]\n");
             File.WriteAllText(Path.Combine(_dir, "shots.json"), _manifest.ToString());
             Debug.Log("[Ashfall] ShotDirector done -> " + _dir);
             Application.Quit(0);
+        }
+
+        Mouse _mouse;
+
+        /// <summary>Drags the squad along PreviewReplay's lane trace (normalized screen coords, real time).</summary>
+        IEnumerator SteerLane(float seconds)
+        {
+            if (_mouse == null) _mouse = InputSystem.AddDevice<Mouse>();
+            float t0 = Time.realtimeSinceStartup;
+            while (true)
+            {
+                float t = Time.realtimeSinceStartup - t0;
+                float x = t < 2f ? 0.5f - 0.19f * Mathf.Sin(Mathf.Clamp01((t - 0.2f) / 1.8f) * Mathf.PI) : 0.5f + 0.26f * Mathf.Sin((t - 2) * 1.15f);
+                float y = 0.29f + 0.04f * Mathf.Sin(t);
+                var state = new MouseState { position = new Vector2(x * Screen.width, y * Screen.height) };
+                InputSystem.QueueStateEvent(_mouse, state.WithButton(MouseButton.Left, t >= 0.2f && t < seconds));
+                yield return null;
+            }
+        }
+
+        void Release()
+        {
+            if (_mouse != null) InputSystem.QueueStateEvent(_mouse, new MouseState().WithButton(MouseButton.Left, false));
         }
 
         static IEnumerator Wait(float seconds)
