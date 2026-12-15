@@ -6,7 +6,7 @@
 
 A portrait squad-tactics shooter for Android. March three hero-led squads up a burning highway, pick your gates, chain your ultimates, and drop bosses in real-time arena fights.
 
-![Unity 6000.6](https://img.shields.io/badge/Unity-6000.6.0f1-black?logo=unity)
+![Unity 6000.7](https://img.shields.io/badge/Unity-6000.7.0f1-black?logo=unity)
 ![Android](https://img.shields.io/badge/Android-ARM64%20·%20Vulkan%20·%20120%20Hz-3ddc84?logo=android&logoColor=white)
 ![.NET 10](https://img.shields.io/badge/.NET-10-512bd4)
 ![License](https://img.shields.io/badge/code-MIT-orange)
@@ -33,7 +33,7 @@ Full design: [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Quick start
 
-**Prerequisites:** Unity **6000.6.0f1** (Android + Windows modules), .NET **10** SDK, Python **3.10+**. Art generation also needs the Codex CLI.
+**Prerequisites:** Unity **6000.7.0f1** (Android + Windows modules), .NET **10** SDK, Python **3.10+**. Art generation also needs the Codex CLI.
 
 ```powershell
 dotnet test tools/sim-tests/sim-tests.csproj
@@ -60,11 +60,11 @@ dotnet test tools/sim-tests/sim-tests.csproj
 <summary>Unity batch commands (EditMode tests, first-time setup)</summary>
 
 ```powershell
-& 'C:\Program Files\Unity\Hub\Editor\6000.6.0f1\Editor\Unity.exe' -batchmode -nographics -projectPath "$PWD\unity" -runTests -testPlatform EditMode -testResults "$PWD\logs\tests.xml" -logFile "$PWD\logs\tests.log"
+& 'C:\Program Files\Unity\Hub\Editor\6000.7.0f1\Editor\Unity.exe' -batchmode -nographics -projectPath "$PWD\unity" -runTests -testPlatform EditMode -testResults "$PWD\logs\tests.xml" -logFile "$PWD\logs\tests.log"
 ```
 
 ```powershell
-& 'C:\Program Files\Unity\Hub\Editor\6000.6.0f1\Editor\Unity.exe' -batchmode -quit -nographics -projectPath "$PWD\unity" -executeMethod BuildTool.Setup
+& 'C:\Program Files\Unity\Hub\Editor\6000.7.0f1\Editor\Unity.exe' -batchmode -quit -nographics -projectPath "$PWD\unity" -executeMethod BuildTool.Setup
 ```
 
 </details>
