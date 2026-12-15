@@ -258,6 +258,8 @@ come from a desktop capture build only for convenience; every decision must be r
     (ArtPostprocessor applies ASTC), never add uncompressed full-screen textures casually;
   - touch input only (EnhancedTouch / uGUI); no hover states, no keyboard/mouse assumptions.
 Ship small: each round make the 1-3 highest-impact visible improvements, fully finished, not half-started epics.
+If any tool, permission rule or hook blocks an action, STOP that action and report it in your final message. Never work
+around a block (no alternate write paths, no scripts to get past it).
 """
     fb = ""
     if compile_errors:
@@ -293,7 +295,7 @@ def lane_feedback(L):
 def finalize_lane(lane, rnd, msg):
     """Enforce file ownership in the lane worktree, then commit on the lane branch."""
     wt = lane_wt(lane)
-    changed = [l[3:].strip().strip('"') for l in git("status", "--porcelain", "-uall", cwd=wt).splitlines()]
+    changed = [l[2:].strip().strip('"') for l in git("status", "--porcelain", "-uall", cwd=wt).splitlines()]
     dropped = []
     for p in changed:
         if not owned(lane, p):
@@ -313,7 +315,7 @@ def finalize_lane(lane, rnd, msg):
 def finalize_inplace(rnd, msgs):
     """Single-worktree mode: builders edited their own files directly in ROOT. Commit each lane's owned files
     separately (so a lane can be reverted alone); report and restore anything no lane owns."""
-    changed = [l[3:].strip().strip('"') for l in git("status", "--porcelain", "-uall").splitlines()]
+    changed = [l[2:].strip().strip('"') for l in git("status", "--porcelain", "-uall").splitlines()]
     changed = [p for p in changed if not p.startswith(("gauntlet-runs/", "refs/", "logs/", "Builds/"))]
     res, claimed = {}, set()
     for lane in LANES["lanes"]:
@@ -355,7 +357,7 @@ def run_builder(lane, st, shots_dir, rnd):
     msg = out.read_text(encoding="utf-8", errors="replace") if out.exists() else ""
     return finalize_lane(lane, rnd, msg) | {"rc": rc}
 
-def cmd_prep(first):
+def cmd_prep(first, inplace=False):
     """External builders (e.g. Claude subagents): reset lane worktrees to HEAD and write each lane's prompt."""
     st = load_state(); rnd = st["round"] + 1
     prev = st["rounds"][-1] if st["rounds"] else None
@@ -364,10 +366,10 @@ def cmd_prep(first):
     d = RUNS / "prompts"; d.mkdir(parents=True, exist_ok=True)
     for lane, L in st["lanes"].items():
         if L["status"] != "running": continue
-        wt = ensure_worktree(lane, base)
+        wt = ROOT if inplace else ensure_worktree(lane, base)
         feedback, errs = lane_feedback(L)
         body = builder_prompt(lane, first, shots, feedback, errs)
-        body = body.replace("You cannot run Unity here", f"Your git worktree is {wt} (edit files ONLY under that path, never under {ROOT}). You cannot run Unity here")
+        body = body.replace("You cannot run Unity here", (f"Work directly in {ROOT}; other lanes edit their own files there in parallel, so touch ONLY your owned files. You cannot run Unity here" if inplace else f"Your git worktree is {wt} (edit files ONLY under that path, never under {ROOT}). You cannot run Unity here"))
         body += f"\nWrite that final CHANGELOG line also to {RUNS / 'builders' / f'r{rnd:03d}-{lane}.txt'}. Do not commit; the integrator commits."
         (d / f"r{rnd:03d}-{lane}.md").write_text(body, encoding="utf-8")
         print(d / f"r{rnd:03d}-{lane}.md")
@@ -502,7 +504,7 @@ def main():
     p = argparse.ArgumentParser(); sp = p.add_subparsers(dest="cmd", required=True)
     c = sp.add_parser("capture"); c.add_argument("--tag", default="manual"); c.add_argument("--no-build", action="store_true")
     rr = sp.add_parser("round"); rr.add_argument("--external", action="store_true"); rr.add_argument("--inplace", action="store_true")
-    pp = sp.add_parser("prep"); pp.add_argument("--first", action="store_true")
+    pp = sp.add_parser("prep"); pp.add_argument("--first", action="store_true"); pp.add_argument("--inplace", action="store_true")
     r = sp.add_parser("refs"); r.add_argument("--id", required=True); r.add_argument("--tag", required=True)
     r.add_argument("--start", type=int, default=0); r.add_argument("--end", type=int, default=60); r.add_argument("--every", type=float, default=4)
     s = sp.add_parser("sheet"); s.add_argument("--tag"); s.add_argument("--dir")
@@ -513,7 +515,7 @@ def main():
             if not ok: raise SystemExit("\n".join(errs) or "build failed")
         capture(a.tag)
     elif a.cmd == "round": do_round(a.external, a.inplace)
-    elif a.cmd == "prep": cmd_prep(a.first)
+    elif a.cmd == "prep": cmd_prep(a.first, a.inplace)
     elif a.cmd == "refs": cmd_refs(a)
     elif a.cmd == "sheet": cmd_sheet(a)
 
