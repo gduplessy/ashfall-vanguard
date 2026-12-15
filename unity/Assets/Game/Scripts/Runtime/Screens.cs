@@ -335,12 +335,19 @@ namespace Ashfall
             string starStr = null;
             if (cleared)
             {
-                var rec = s.GetRecord(lvl);
-                bool stars = rec != null && rec.stars > 0;
-                starStr = stars
-                    ? $"<color=#ffd24d>{new string('★', rec.stars)}</color><color=#555a60>{new string('☆', 3 - rec.stars)}</color>"
-                    : "<color=#43dbd6>CLEARED</color>";
-                if (!boss) UI.Plate(frame.transform, starStr, 28, Color.white, 0.5f, 1, 0, 24, out _, 14);
+                int stars = s.GetRecord(lvl)?.stars ?? 0;
+                if (stars > 0)
+                {
+                    // The mobile TMP atlas lacks star glyphs. Reuse the report's sprite rating.
+                    var plate = UI.Img(frame.transform, Art.Rounded, new Color(0.03f, 0.03f, 0.04f, 0.9f), "ratingPlate");
+                    plate.rectTransform.At(0.5f, boss ? 0f : 1f, 128, 44, 0, boss ? 31 : 24);
+                    UI.Rating(plate.transform, stars, 32).Fill();
+                }
+                else
+                {
+                    starStr = "<color=#43dbd6>CLEARED</color>";
+                    if (!boss) UI.Plate(frame.transform, starStr, 28, Color.white, 0.5f, 1, 0, 24, out _, 14);
+                }
             }
             else if (current && !boss)
             {

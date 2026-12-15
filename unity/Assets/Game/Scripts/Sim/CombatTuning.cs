@@ -12,6 +12,10 @@ namespace Ashfall.Sim
         public const float RescueLaneX = 2.05f;
         public const float RoadblockWidth = 2.9f;
 
+        // Inside the safe gap either upgrade is eligible. Single central upgrades are always eligible.
+        public static bool CanFocusUpgrade(float squadX, float crateX)
+            => Math.Abs(squadX) <= 0.6f || crateX * squadX >= 0f;
+
         public static int CrossingDelta(float squadX, bool crewOnLeft, bool linked)
         {
             float towardCrew = crewOnLeft ? -squadX : squadX;

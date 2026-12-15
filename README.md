@@ -54,6 +54,7 @@ dotnet test tools/sim-tests/sim-tests.csproj
 | `.\tools\build-android.ps1` | Builds the APK and installs it over (wireless) adb. `-NoInstall` to skip, `-Release` for a Play Store AAB |
 | `dotnet run --project tools/balance` | Campaign balance sweep |
 | `.\tools\preview.ps1 -SkipBuild -Capture <name>` | Replays fixed input traces and records them with ffmpeg |
+| `.\tools\preview.ps1 -SkipBuild -Capture crossing -LaneRoute Mixed -Height 1072` | Records a rescue and a collision in the [18-second lane trace](docs/PLAYTEST.md#roadblock-replays) |
 
 <details>
 <summary>Unity batch commands (EditMode tests, first-time setup)</summary>

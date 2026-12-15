@@ -48,7 +48,7 @@ try {
 }
 $timeout = if ($FullRun) { 480000 } else { 150000 }
 if (!$p.WaitForExit($timeout)) { $p.Kill(); throw "Capture timeout. See $dir\player.log" }
-if ($p.ExitCode -ne 0 -or (Select-String -LiteralPath "$dir\player.log" -Pattern 'Exception:|Shader error|Failed to load')) {
+if ($p.ExitCode -ne 0 -or (Select-String -LiteralPath "$dir\player.log" -Pattern 'Exception:|Shader error|Failed to load|The character with Unicode value .* was not found')) {
     throw "Player error. See $dir\player.log"
 }
 
@@ -69,7 +69,7 @@ foreach ($mode in $modes) {
     if (@(Get-ChildItem -LiteralPath $dir -Filter "$mode*.jpg").Count -ne $expected) { throw "Incomplete $mode trace" }
     $staged = Join-Path $dir "$mode.mp4.partial"
     & $ffmpeg -nostdin -v error -xerror -framerate 30 -start_number_range 1 -i "$dir\$mode%04d.jpg" `
-        -c:v libx264 -preset veryfast -crf 16 -pix_fmt yuv420p -movflags +faststart -f mp4 $staged
+        -vf "pad=ceil(iw/2)*2:ceil(ih/2)*2" -c:v libx264 -preset veryfast -crf 16 -pix_fmt yuv420p -movflags +faststart -f mp4 $staged
     if ($LASTEXITCODE) { throw "Encoding $mode failed" }
     $decoded = & $ffmpeg -nostdin -v error -xerror -i $staged -vf $visible -fps_mode passthrough -f framecrc -
     if ($LASTEXITCODE -or @($decoded -match '^\s*0,').Count -ne $expected) {

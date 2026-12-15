@@ -90,7 +90,7 @@ namespace Ashfall
             }
         }
         class Barrel { public Transform T; public SpriteRenderer Sr; public float Hp, MaxHp, Flash; public bool Detonated; public Color BaseTint = Color.white; }
-        class Crate { public Transform T; public SpriteRenderer Sr; public TextMeshPro Label; public Vector2 Pos; public float Hp, MaxHp; public Reward Reward; public int WeaponIndex = -1; public float Flash; }
+        class Crate { public Transform T; public SpriteRenderer Sr, Icon; public TextMeshPro Label, Upgrade; public Vector2 Pos; public float Hp, MaxHp; public Reward Reward; public int WeaponIndex = -1; public float Flash; }
         class GateHalf
         {
             public SpriteRenderer Panel, Frame, Threshold;
@@ -117,12 +117,18 @@ namespace Ashfall
         // Firing still reads _figPos. Only the sprite and its shoulder light follow this pose.
         struct MarchPose
         {
-            public Vector2 Feet;
-            public float Joining, Leaving;
+            public Vector2 Feet, FromRank;
+            public float Joining, Leaving, FallSide;
         }
         readonly MarchPose[] _marchPoses = new MarchPose[MaxFigures];
         readonly SpriteRenderer[] _shoulderLights = new SpriteRenderer[MaxFigures];
         Vector2 _rankExtent;
+        Vector2 _roadblockEdge;
+        // Move rank assignments only. Renderers and their child effects stay paired for life.
+        readonly int[] _figureAtRank = new int[MaxFigures];
+        int _roadblockLosses;
+        float _regroup;
+        int VisibleFigures => Mathf.Clamp(Mathf.CeilToInt(_soldiers), 0, MaxFigures);
         readonly List<Vector2> _figPos = new List<Vector2>();
         int _bulletCursor;
         int _lastShownSoldiers = -1, _lastShownWeapon = -1, _lastProgPct = -1, _lastEndlessSec = -1, _lastEndlessKills = -1;
@@ -149,6 +155,7 @@ namespace Ashfall
         float _soldiers, _startSoldiers, _peak;
         float _nextCritLabel, _lossWindow;
         int _pendingLoss;
+        Vector2? _roadblockLossAt;
         int _countChange;
         SpriteRenderer _squadRim, _countPill, _countEdge, _countIcon;
         readonly SpriteRenderer[] _turnTrails = new SpriteRenderer[2];
@@ -171,7 +178,9 @@ namespace Ashfall
         float _rigShare;
 
         // HUD
-        TextMeshProUGUI _weaponLbl, _progressLbl, _bossName;
+        const int FrenzyPercent = 45;
+        int _shownFrenzy, _shownShield;
+        TextMeshProUGUI _loadoutCaption, _weaponLbl, _progressLbl, _bossName;
         Image _progress, _weaponIcon, _bossBar, _flash;
         RectTransform _marker, _buffRow;
         CanvasGroup _loadout;
@@ -299,6 +308,7 @@ namespace Ashfall
                 light.sprite = Art.Streak; light.sharedMaterial = Art.Additive; light.sortingOrder = 790;
                 _shoulderLights[i] = light;
                 go.SetActive(false);
+                _figureAtRank[i] = i;
                 _figs.Add(sr); _figPos.Add(new Vector2(0, DefaultSquadY - 12));
             }
             _countLbl = new GameObject("count").AddComponent<TextMeshPro>();
@@ -645,6 +655,9 @@ namespace Ashfall
                 wTag.text = Weapons[weaponIndex].Name.ToUpperInvariant();
                 wTag.gameObject.AddComponent<Follow>().Init(go.transform, new Vector3(0, 2.55f, 0), bob: true);
                 wTag.transform.SetParent(go.transform, true);
+                c.Upgrade = wTag;
+                c.Icon = ic;
+                RefreshUpgrade(c);
             }
             c.Label = new GameObject("hp").AddComponent<TextMeshPro>();
             c.Label.transform.SetParent(_world, false);
@@ -821,7 +834,11 @@ namespace Ashfall
                 else if (change < 0)
                 {
                     Vector2 at = row.Barrier.transform.position;
+                    int before = VisibleFigures;
                     LoseSoldiers(-change, at);
+                    _roadblockLosses = before - VisibleFigures;
+                    _roadblockEdge = at + Vector2.right * (Mathf.Sign(edge) * CombatTuning.RoadblockWidth * 0.5f);
+                    if (_roadblockLosses > 0) _roadblockLossAt = _roadblockEdge + Vector2.up * 0.45f;
                     Fx.I.Sparks(at, 14, Art.Orange);
                     CameraRig.I.Shake(0.12f);
                 }
@@ -869,9 +886,12 @@ namespace Ashfall
             var go = new GameObject("gate"); go.transform.SetParent(_world, false);
             go.transform.position = new Vector3(0, opening ? 9.4f : 13.5f, 0);
             var g = new Gate { T = go.transform, Support = support };
-            g.L = MakeHalf(go.transform, -RoadHalf, 0, a.Item1, a.Item2);
-            g.R = MakeHalf(go.transform, 0, RoadHalf, b.Item1, b.Item2);
+            // Keep arithmetic and support labels aligned when they share a gate.
+            float height = support ? 0.98f : 1.38f;
+            g.L = MakeHalf(go.transform, -RoadHalf, 0, a.Item1, a.Item2, height);
+            g.R = MakeHalf(go.transform, 0, RoadHalf, b.Item1, b.Item2, height);
             g.Posts = AddGatePosts(go.transform, Art.Get("prop_gate_post"));
+            if (support && g.Posts) g.Posts.localScale = new Vector3(1f, 0.73f, 1f);
             _gates.Add(g);
         }
 
@@ -920,12 +940,12 @@ namespace Ashfall
             return group;
         }
 
-        GateHalf MakeHalf(Transform parent, float x0, float x1, char op, int value)
+        GateHalf MakeHalf(Transform parent, float x0, float x1, char op, int value, float height)
         {
             var h = new GateHalf { Op = op, Value = value, X0 = x0, X1 = x1 };
             var p = new GameObject("panel").AddComponent<SpriteRenderer>();
             p.transform.SetParent(parent, false);
-            p.sprite = Art.Rounded; p.drawMode = SpriteDrawMode.Sliced; p.size = new Vector2(x1 - x0 - 0.13f, 1.38f);
+            p.sprite = Art.Rounded; p.drawMode = SpriteDrawMode.Sliced; p.size = new Vector2(x1 - x0 - 0.13f, height);
             p.sharedMaterial = Art.Unlit; p.sortingOrder = 30100;
             p.transform.localPosition = new Vector3((x0 + x1) / 2, 0, 0);
             h.Panel = p;
@@ -937,7 +957,7 @@ namespace Ashfall
             var line = new GameObject("threshold").AddComponent<SpriteRenderer>();
             line.transform.SetParent(p.transform, false);
             line.transform.localScale = new Vector3(x1 - x0 - 0.25f, 0.13f, 1);
-            line.transform.localPosition = new Vector3(0, -0.8f, 0);
+            line.transform.localPosition = new Vector3(0, -height * 0.5f - 0.11f, 0);
             line.sprite = Art.Streak; line.sharedMaterial = Art.AdditiveHot;
             line.sortingOrder = 30101;
             h.Threshold = line;
@@ -1023,7 +1043,8 @@ namespace Ashfall
             {
                 // Keep the centre free for gate rewards when several enemies hit together.
                 float side = _squadX > 0 ? -1f : 1f;
-                var lossAt = SquadPos + new Vector2(side * (CrowdRadius + 0.25f), 0.7f);
+                var lossAt = _roadblockLossAt ?? (SquadPos + new Vector2(side * (CrowdRadius + 0.25f), 0.7f));
+                _roadblockLossAt = null;
                 Fx.I.Number(lossAt, $"-{_pendingLoss}", Art.Red, 0.88f);
                 _pendingLoss = 0;
             }
@@ -1303,10 +1324,52 @@ namespace Ashfall
             return _countChange < 0 ? -beat : beat;
         }
 
+        // Move casualties to the pool tail via adjacent ranks. Only the visuals
+        // trade places, so each survivor steps into the gap behind a neighbour.
+        void OpenFlank(int previous, int visible)
+        {
+            int count = Mathf.Min(_roadblockLosses, previous - visible);
+            _roadblockLosses = 0; // A pickup in the same tick can cancel the visible loss.
+            if (count <= 0) return;
+            _regroup = 0.44f;
+            for (int i = 0; i < previous; i++) _marchPoses[_figureAtRank[i]].FromRank = MarchRanks[i];
+
+            for (int tail = previous - 1; tail >= previous - count; tail--)
+            {
+                int hole = 0;
+                float nearest = float.MaxValue;
+                for (int i = 0; i <= tail; i++)
+                {
+                    Vector2 feet = _figs[_figureAtRank[i]].transform.position;
+                    float distance = (feet + Vector2.up * 0.5f - _roadblockEdge).sqrMagnitude;
+                    if (distance < nearest) { nearest = distance; hole = i; }
+                }
+
+                while (hole != tail)
+                {
+                    int next = tail;
+                    float best = (MarchRanks[hole] - MarchRanks[tail]).sqrMagnitude;
+                    // Neighbours are one column or a half-column and one row away.
+                    for (int i = 0; i <= tail && best > 0f; i++)
+                    {
+                        if ((MarchRanks[i] - MarchRanks[hole]).sqrMagnitude > 1.25f) continue;
+                        float distance = (MarchRanks[i] - MarchRanks[tail]).sqrMagnitude;
+                        if (distance < best) { best = distance; next = i; }
+                    }
+                    (_figureAtRank[hole], _figureAtRank[next]) = (_figureAtRank[next], _figureAtRank[hole]);
+                    hole = next;
+                }
+                int fallen = _figureAtRank[tail];
+                _marchPoses[fallen].Feet = _figs[fallen].transform.position;
+                _marchPoses[fallen].FallSide = Mathf.Sign(_roadblockEdge.x);
+            }
+        }
+
         // Recycle the original renderer after a short fall. A replacement can claim
         // this same slot immediately, even while its previous occupant is fading.
-        void DropFigure(int i, bool lost, float dt)
+        void DropFigure(int rankIndex, bool lost, float dt)
         {
+            int i = _figureAtRank[rankIndex];
             ref MarchPose pose = ref _marchPoses[i];
             if (lost)
             {
@@ -1319,7 +1382,8 @@ namespace Ashfall
             pose.Leaving = Mathf.Max(0f, pose.Leaving - dt);
             if (pose.Leaving <= 0f) { sr.gameObject.SetActive(false); return; }
             float t = 1f - pose.Leaving / 0.4f;
-            float side = MarchRanks[i].x == 0f ? (i % 2 == 0 ? 1f : -1f) : Mathf.Sign(MarchRanks[i].x);
+            float side = pose.FallSide != 0f ? pose.FallSide :
+                MarchRanks[rankIndex].x == 0f ? (rankIndex % 2 == 0 ? 1f : -1f) : Mathf.Sign(MarchRanks[rankIndex].x);
             var pos = pose.Feet + new Vector2(side * t * (2f - t) * 0.85f, t * (0.55f - 1.85f * t));
             sr.transform.SetPositionAndRotation(pos, Quaternion.Euler(0, 0, -side * t * 84f));
             float fade = Mathf.Clamp01((1f - t) * 2f);
@@ -1332,9 +1396,12 @@ namespace Ashfall
 
         void UpdateFigures(float dt)
         {
-            int visible = Mathf.Clamp(Mathf.CeilToInt(_soldiers), 0, MaxFigures);
+            int visible = VisibleFigures;
             int previous = _slotCount;
             bool initial = previous < 0;
+            if (_roadblockLosses > 0) OpenFlank(previous, visible);
+            _regroup = Mathf.Max(0f, _regroup - dt);
+            float hold = Mathf.SmoothStep(0f, 1f, _regroup / 0.28f);
             if (visible != _slotCount) ArrangeRanks(visible);
             float curb = Mathf.Abs(_squadX) / (RoadHalf - 0.6f);
             // A gate payoff spreads the new ranks out before they settle back into formation.
@@ -1383,48 +1450,51 @@ namespace Ashfall
             float frontFollow = 1f - Mathf.Exp(-dt * 31f);
             float rearFollow = 1f - Mathf.Exp(-dt * 8.5f);
             Color cloth = _shieldT > 0 ? new Color(0.7f, 0.85f, 1f) : _warcryT > 0 ? new Color(1f, 0.85f, 0.7f) : Color.white;
-            for (int i = 0; i < MaxFigures; i++)
+            for (int rankIndex = 0; rankIndex < MaxFigures; rankIndex++)
             {
-                if (i >= visible)
+                if (rankIndex >= visible)
                 {
-                    DropFigure(i, i < previous, dt);
+                    DropFigure(rankIndex, rankIndex < previous, dt);
                     continue;
                 }
+                int i = _figureAtRank[rankIndex];
                 var sr = _figs[i];
-                Vector2 slot = _slots[i];
+                Vector2 slot = _slots[rankIndex];
                 float depth = Mathf.Clamp01(0.5f - slot.y * 0.3f);
                 var target = new Vector2(center + slot.x * width - _bank * depth * 0.49f, _squadY + slot.y);
-                if (i >= previous)
+                if (rankIndex >= previous)
                 {
                     sr.gameObject.SetActive(true);
-                    float share = (i * 7 % 20) / 20f;
+                    float share = (rankIndex * 7 % 20) / 20f;
                     bool rig = share < _marchStats.HeavyShare * 0.45f;
                     bool brawler = !rig && share < _marchStats.HeavyShare * 0.45f + _marchStats.MeleeShare;
                     sr.sprite = rig ? _sprRig : (brawler ? _sprBrawl : _sprMarks);
                     float height = rig ? 1.07f : brawler ? 0.9f : 1.17f;
                     Vector3 size = sr.sprite.bounds.size;
                     sr.transform.localScale = Vector3.one * (height / size.y);
-                    sr.flipX = i % 2 == 0 && !rig;
+                    sr.flipX = rankIndex % 2 == 0 && !rig;
                     var stripe = _shoulderLights[i].transform;
                     float shoulder = rig ? 0.61f : brawler ? 0.8f : 0.65f;
                     float dx = brawler ? (sr.flipX ? 0.07f : -0.07f) : 0f;
                     stripe.localPosition = new Vector3(dx * size.y, shoulder * size.y, 0f);
                     stripe.localScale = new Vector3(size.x * 0.88f, size.y * 0.22f, 1f);
                     _marchPoses[i].Leaving = 0f;
-                    _marchPoses[i].Joining = initial ? 0f : 0.74f + ((i - previous) / 2 % 4) * 0.045f;
-                    _figPos[i] = initial ? target : new Vector2(center + slot.x * 0.16f, _squadY - 1.7f);
+                    _marchPoses[i].FallSide = 0f;
+                    _marchPoses[i].FromRank = MarchRanks[rankIndex];
+                    _marchPoses[i].Joining = initial ? 0f : 0.74f + ((rankIndex - previous) / 2 % 4) * 0.045f;
+                    _figPos[rankIndex] = initial ? target : new Vector2(center + slot.x * 0.16f, _squadY - 1.7f);
                 }
-                var cur = Vector2.Lerp(_figPos[i], target, Mathf.Lerp(frontFollow, rearFollow, depth));
-                _figPos[i] = cur;
+                var cur = Vector2.Lerp(_figPos[rankIndex], target, Mathf.Lerp(frontFollow, rearFollow, depth));
+                _figPos[rankIndex] = cur;
                 // Keep the old aim coordinates above. Only the rendered ranks fan out.
                 ref MarchPose pose = ref _marchPoses[i];
-                var rank = MarchRanks[i];
+                var rank = hold > 0f ? Vector2.Lerp(MarchRanks[rankIndex], pose.FromRank, hold) : MarchRanks[rankIndex];
                 var offset = Vector2.Scale(rank, pitch);
                 float back = Mathf.Clamp01(0.5f - rank.y * 0.125f);
                 offset.x -= _bank * back * 0.36f;
                 offset.y -= Mathf.Abs(offset.x) * 0.075f;
                 var goal = origin + offset;
-                pose.Feet = i >= previous ? goal : Vector2.Lerp(pose.Feet, goal, Mathf.Lerp(frontFollow, rearFollow, back));
+                pose.Feet = rankIndex >= previous ? goal : Vector2.Lerp(pose.Feet, goal, Mathf.Lerp(frontFollow, rearFollow, back));
 
                 Vector2 draw = pose.Feet;
                 float join = 0f;
@@ -1436,7 +1506,7 @@ namespace Ashfall
                     draw.x -= offset.x * enter * 0.48f;
                     draw.y -= enter * 1.25f;
                 }
-                float step = sr.sprite == _sprRig ? 0f : Mathf.Sin(stride + i * 2.4f);
+                float step = sr.sprite == _sprRig ? 0f : Mathf.Sin(stride + rankIndex * 2.4f);
                 sr.transform.SetPositionAndRotation(new Vector3(draw.x, draw.y + Mathf.Abs(step) * 0.067f, 0),
                     Quaternion.Euler(0f, 0f, angle + step * 2.8f));
                 sr.sortingOrder = Mathf.RoundToInt(-draw.y * 100);
@@ -1461,7 +1531,7 @@ namespace Ashfall
         void Fire(float dt)
         {
             var w = Weapons[_weapon];
-            float fr = _fireRate * (_warcryT > 0 ? 2f : 1f) * (_frenzyT > 0 ? 1.45f : 1f) * (_combo != null ? _combo.FireRateBonus : 1f);
+            float fr = _fireRate * (_warcryT > 0 ? 2f : 1f) * (_frenzyT > 0 ? 1f + FrenzyPercent / 100f : 1f) * (_combo != null ? _combo.FireRateBonus : 1f);
             if (w.Mode == WeaponMode.Minigun)
             {
                 bool hasTarget = false;
@@ -1679,6 +1749,8 @@ namespace Ashfall
             foreach (var c in _crates)
             {
                 if (c.Hp <= 0) continue;
+                // Once committed, steer across to focus the other upgrade. Incidental hits still count.
+                if (c.Reward == Reward.Weapon && !CombatTuning.CanFocusUpgrade(_squadX, c.Pos.x)) continue;
                 Vector2 p = (Vector2)c.T.position + new Vector2(0, 0.5f);
                 if (p.y > top || p.y < _squadY) continue;
                 float dx = Mathf.Abs(p.x - _squadX), dy = p.y - _squadY;
@@ -1953,6 +2025,16 @@ namespace Ashfall
             h.Text.transform.localScale = Vector3.one * 1.12f;
         }
 
+        void RefreshUpgrade(Crate c)
+        {
+            if (!c.Upgrade || _weapon == 0 || Weapons[c.WeaponIndex].Tier > Weapons[_weapon].Tier) return;
+            // A second crate of the same tier grants damage instead of replacing the loadout.
+            c.Upgrade.text = "+20% DMG";
+            c.Upgrade.color = RewardInfo[Reward.Weapon].col;
+            c.Upgrade.GetComponent<Follow>().Init(c.T, new Vector3(0, 1.8f, 0), bob: true);
+            c.Icon.gameObject.SetActive(false);
+        }
+
         void ApplyReward(Reward r, Vector2 pos, int weaponIndex = -1)
         {
             string txt = RewardInfo[r].label;
@@ -1963,6 +2045,7 @@ namespace Ashfall
                     if (Weapons[target].Tier > Weapons[_weapon].Tier || _weapon == 0)
                     {
                         _weapon = target;
+                        foreach (var crate in _crates) if (crate.Hp > 0) RefreshUpgrade(crate);
                         txt = Weapons[_weapon].Name.ToUpperInvariant() + "!";
                         _weaponIcon.rectTransform.localScale = Vector3.one * 1.35f;
                     }
@@ -1980,7 +2063,14 @@ namespace Ashfall
                 case Reward.Energy: _ultBar?.AddEnergy(50); break;
             }
             // Long pickup names need the width of the road, even at the outer crate.
-            Fx.I.Number(new Vector2(0, Mathf.Min(5.6f, pos.y + 1.5f)), txt, RewardInfo[r].col, 1.04f);
+            float rewardY = Mathf.Min(5.6f, pos.y + 1.5f);
+            foreach (var gate in _gates)
+            {
+                if (gate.Used || Mathf.Abs(rewardY - gate.T.position.y) > 1.6f) continue;
+                // Separate the rising reward from the descending choice before their paths cross.
+                if (gate.T.position.y < 4f) rewardY = gate.T.position.y + 1.6f;
+            }
+            Fx.I.Number(new Vector2(0, rewardY), txt, RewardInfo[r].col, 1.04f);
             Sfx.I.Play("ult", 0.4f, 0.1f);
         }
 
@@ -2587,7 +2677,8 @@ namespace Ashfall
             var accent = UI.Img(wp.transform, Art.White, Art.Orange, "accent"); accent.type = Image.Type.Simple; accent.rectTransform.anchorMin = new Vector2(0, 0); accent.rectTransform.anchorMax = new Vector2(0, 1); accent.rectTransform.sizeDelta = new Vector2(6, -24); accent.rectTransform.anchoredPosition = new Vector2(3, 0);
             var slot = UI.Panel(wp.transform, new Color(1, 1, 1, 0.05f), true); slot.rectTransform.At(0, 0.5f, 108, 108, 18, 0);
             _weaponIcon = UI.Pic(slot.transform, null, "icon"); _weaponIcon.rectTransform.Fill(8, 8, 8, 8);
-            UI.Label(wp.transform, "Weapon").rectTransform.At(0, 1, 300, 24, 142, -14);
+            _loadoutCaption = UI.Label(wp.transform, "Weapon", size: 23);
+            _loadoutCaption.rectTransform.At(0, 1, 364, 28, 142, -10);
             _weaponLbl = UI.Txt(wp.transform, "", 32, Color.white, TextAlignmentOptions.Left, true); _weaponLbl.rectTransform.At(0, 1, 360, 40, 142, -38);
             _weaponLbl.textWrappingMode = TextWrappingModes.NoWrap; _weaponLbl.enableAutoSizing = true; _weaponLbl.fontSizeMin = 20; _weaponLbl.fontSizeMax = 32;
             for (int i = 0; i <= MaxWeaponTier; i++)
@@ -2676,6 +2767,22 @@ namespace Ashfall
                 _weaponIcon.sprite = Art.GetWithFallback(w.Icon, w.FallbackIcon);
                 _weaponLbl.text = w.Name.ToUpperInvariant();
                 for (int i = 0; i < _pips.Count; i++) _pips[i].color = i <= w.Tier ? w.Col : new Color(1, 1, 1, 0.15f);
+            }
+            // Replace the generic caption only while support is active.
+            // Read the gameplay clocks so pauses and extensions stay in sync.
+            int frenzy = Mathf.CeilToInt(Mathf.Max(0f, _frenzyT));
+            int shield = Mathf.CeilToInt(Mathf.Max(0f, _shieldT));
+            if (frenzy != _shownFrenzy || shield != _shownShield)
+            {
+                _shownFrenzy = frenzy;
+                _shownShield = shield;
+                if (frenzy > 0 && shield > 0)
+                    _loadoutCaption.SetText("<color=#FFD25A>+{0}% {1}s</color>  <color=#64DFFF>SHIELD {2}s</color>", (float)FrenzyPercent, frenzy, shield);
+                else if (frenzy > 0)
+                    _loadoutCaption.SetText("<color=#FFD25A>+{0}% FIRE RATE   {1}s</color>", (float)FrenzyPercent, frenzy);
+                else if (shield > 0)
+                    _loadoutCaption.SetText("<color=#64DFFF>SHIELDED   {0}s</color>", shield);
+                else _loadoutCaption.text = "WEAPON";
             }
             var icon = _weaponIcon.rectTransform;
             if (icon.localScale.x > 1f) icon.localScale = Vector3.MoveTowards(icon.localScale, Vector3.one, Time.deltaTime * 2f);
