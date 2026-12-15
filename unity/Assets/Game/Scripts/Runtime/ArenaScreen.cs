@@ -427,44 +427,56 @@ namespace Ashfall
             // Contextual instruction panel (UpdateInstruction) replaces the old static controls hint.
         }
 
-        /// <summary>Cinematic boss title card across the empty middle of the arena.</summary>
+        // While the intro card is up it owns the instruction slot under the boss bar; a live hazard
+        // warning reclaims the slot immediately (UpdateInstruction zeroes this and the card fades out).
+        float _cardUntil;
+
+        /// <summary>
+        /// Compact boss title card docked directly under the boss HP panel (in the instruction slot), so the
+        /// battlefield between boss and squads stays continuous. The name already lives in the HP panel, so the
+        /// card leads with the epithet and flashes the panel border to tie the two together.
+        /// </summary>
         IEnumerator IntroCard()
         {
             var accent = _bossAccent;
-            var card = UI.Rect(GameBoot.I.UiFull, "bossCard");
-            card.HStretch(0.52f, 280f);
+            const float dur = 2.4f, fade = 0.35f;
+            _cardUntil = Time.time + dur;
+            _bossHitFlash = 1f;
+            var card = UI.Rect(GameBoot.I.UiRoot, "bossCard");
+            card.At(0.5f, 1f, 820f, 104f, 0f, -156f);
             UI.SubCanvas(card, raycast: false);
             var group = card.gameObject.AddComponent<CanvasGroup>();
             group.blocksRaycasts = false; group.interactable = false;
-            var halo = UI.Img(card, Art.Glow, new Color(accent.r, accent.g, accent.b, 0.45f), "halo");
-            halo.type = Image.Type.Simple; halo.rectTransform.At(0.5f, 0.5f, 1500, 560);
-            var strip = UI.Img(card, Art.White, new Color(0.05f, 0.01f, 0.01f, 0.82f), "strip");
+            var halo = UI.Img(card, Art.Glow, new Color(accent.r, accent.g, accent.b, 0.3f), "halo");
+            halo.type = Image.Type.Simple; halo.rectTransform.At(0.5f, 0.5f, 1100, 250);
+            var strip = UI.Img(card, Art.White, new Color(0.05f, 0.01f, 0.01f, 0.86f), "strip");
             strip.type = Image.Type.Simple; strip.rectTransform.Fill();
-            var lineTop = UI.Img(card, Art.White, accent, "lineTop"); lineTop.type = Image.Type.Simple; lineTop.rectTransform.HStretch(1, 6);
-            var lineBot = UI.Img(card, Art.White, accent, "lineBot"); lineBot.type = Image.Type.Simple; lineBot.rectTransform.HStretch(0, 6);
-            var sub = UI.Txt(card, $"ZONE {_level.Level}  ·  BOSS ENCOUNTER", 32, Color.Lerp(accent, Color.white, 0.35f), TextAlignmentOptions.Center, true);
-            sub.rectTransform.HStretch(1, 44, -26, 40); sub.characterSpacing = 10;
-            var title = UI.Title(card, _bossDef.Name, 104, Color.white);
-            title.rectTransform.HStretch(0.5f, 130, -2, 40);
-            title.textWrappingMode = TextWrappingModes.NoWrap;
-            title.enableAutoSizing = true; title.fontSizeMin = 60; title.fontSizeMax = 104;
-            var epi = UI.Txt(card, BossEpithet(_bossId), 32, new Color(1f, 0.86f, 0.78f, 0.92f), TextAlignmentOptions.Center, true);
-            epi.rectTransform.HStretch(0, 44, 26, 40); epi.characterSpacing = 8; epi.fontStyle = FontStyles.Bold | FontStyles.Italic;
-            const float dur = 2.4f;
+            var lineTop = UI.Img(card, Art.White, accent, "lineTop"); lineTop.type = Image.Type.Simple; lineTop.rectTransform.HStretch(1, 4);
+            var lineBot = UI.Img(card, Art.White, accent, "lineBot"); lineBot.type = Image.Type.Simple; lineBot.rectTransform.HStretch(0, 4);
+            var sub = UI.Txt(card, $"ZONE {_level.Level}  ·  BOSS ENCOUNTER", 22, Color.Lerp(accent, Color.white, 0.35f), TextAlignmentOptions.Center, true);
+            sub.rectTransform.HStretch(1, 28, -12, 24); sub.characterSpacing = 8;
+            var epi = UI.Txt(card, BossEpithet(_bossId), 46, new Color(1f, 0.9f, 0.82f), TextAlignmentOptions.Center, true);
+            epi.rectTransform.HStretch(0, 56, 6, 24); epi.characterSpacing = 6; epi.fontStyle = FontStyles.Bold | FontStyles.Italic;
+            epi.textWrappingMode = TextWrappingModes.NoWrap;
+            epi.enableAutoSizing = true; epi.fontSizeMin = 30; epi.fontSizeMax = 46;
+            epi.outlineWidth = 0.15f; epi.outlineColor = new Color32(0, 0, 0, 200);
             float t = 0;
             while (t < dur)
             {
                 if (card == null) yield break;
                 t += Time.deltaTime;
-                float open = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / 0.22f));
+                // A live hazard warning cut the card short: skip straight to the fade-out.
+                if (_cardUntil <= 0f && t < dur - fade) t = dur - fade;
+                float open = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / 0.18f));
                 card.localScale = new Vector3(1f, Mathf.Max(0.001f, open), 1f);
-                title.rectTransform.localScale = Vector3.one * (Mathf.Lerp(1.5f, 1f, Mathf.Clamp01(t / 0.28f)) + 0.03f * t);
-                float lines = Mathf.Clamp01((t - 0.1f) / 0.35f);
+                epi.rectTransform.localScale = Vector3.one * (Mathf.Lerp(1.35f, 1f, Mathf.Clamp01(t / 0.25f)) + 0.02f * t);
+                float lines = Mathf.Clamp01((t - 0.08f) / 0.3f);
                 lineTop.rectTransform.localScale = new Vector3(lines, 1, 1);
                 lineBot.rectTransform.localScale = new Vector3(lines, 1, 1);
-                group.alpha = t > dur - 0.4f ? Mathf.Clamp01((dur - t) / 0.4f) : 1f;
+                group.alpha = t > dur - fade ? Mathf.Clamp01((dur - t) / fade) : 1f;
                 yield return null;
             }
+            _cardUntil = 0f;
             if (card != null) Destroy(card.gameObject);
         }
 
@@ -1239,7 +1251,10 @@ namespace Ashfall
         /// <summary>Area hit: fraction of max HP (boss attacks, so dodging matters at every level) plus flat damage.</summary>
         void AreaHit(Vector2 at, float radius, float maxHpFrac, float flat, Color c)
         {
-            Fx.I.Glow(at, c, radius * 2.2f, 0.35f);
+            // Phone readability: a dimmer, tighter flash plus a crisp edge ring, so the hit squad
+            // stays visible through the burst instead of vanishing under a full-strength glow.
+            Fx.I.Glow(at, new Color(c.r, c.g, c.b, 0.5f), radius * 1.5f, 0.3f);
+            Fx.I.Ring(at, Color.Lerp(c, Color.white, 0.35f), radius * 0.9f, radius * 2.2f, 0.3f);
             Fx.I.Decal(at, new Color(c.r * 0.4f, c.g * 0.4f, c.b * 0.4f, 0.5f), radius);
             foreach (var q in _squads)
                 if (!q.Dead && Overlaps(q, q.Pos, at, radius))
@@ -2074,9 +2089,12 @@ namespace Ashfall
                     next = w;
                 atRisk |= targets;
             }
-            bool visible = !_over && (next != null || _cast != null || _time < 8f || _time < _dropHintUntil);
+            // The intro title card shares this slot; a hazard warning always wins and dismisses it.
+            if (next != null) _cardUntil = 0f;
+            bool cardUp = Time.time < _cardUntil;
+            bool visible = !_over && !cardUp && (next != null || _cast != null || _time < 8f || _time < _dropHintUntil);
             if (_instruction.gameObject.activeSelf != visible) _instruction.gameObject.SetActive(visible);
-            _buffTxt.enabled = !visible;
+            _buffTxt.enabled = !visible && !cardUp;
             if (!visible) return;
             _timer.enabled = next != null;
             if (next == null)
