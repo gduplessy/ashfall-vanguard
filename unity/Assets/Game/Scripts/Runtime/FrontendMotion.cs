@@ -49,4 +49,32 @@ namespace Ashfall
             }
         }
     }
+
+    /// <summary>
+    /// Reusable selection "punch": overshoot scale that settles back to 1 (ease-out-back), unscaled time.
+    /// Added once and re-triggered; disables itself when idle so it costs nothing between taps.
+    /// </summary>
+    public class FrontendPop : MonoBehaviour
+    {
+        float _t = 1f, _dur = 0.28f, _amount = 0.14f;
+
+        public static void Play(Component target, float amount = 0.14f, float duration = 0.28f)
+        {
+            if (target == null) return;
+            var p = target.GetComponent<FrontendPop>();
+            if (p == null) p = target.gameObject.AddComponent<FrontendPop>();
+            p._amount = amount; p._dur = Mathf.Max(0.05f, duration); p._t = 0f;
+            p.enabled = true;
+        }
+
+        void Update()
+        {
+            _t += Time.unscaledDeltaTime;
+            float k = Mathf.Clamp01(_t / _dur);
+            // Starts slightly shrunk, overshoots, settles: reads as the unit "stepping forward".
+            float s = 1f + _amount * Mathf.Sin(k * Mathf.PI * 1.5f) * (1f - k);
+            transform.localScale = new Vector3(s, s, 1f);
+            if (k >= 1f) { transform.localScale = Vector3.one; enabled = false; }
+        }
+    }
 }

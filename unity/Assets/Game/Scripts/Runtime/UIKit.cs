@@ -215,11 +215,14 @@ namespace Ashfall
         }
 
         /// <summary>Styled slider: slim track, accent fill, ringed thumb; the whole height is the hit area.</summary>
-        public static Slider Slider(Transform parent, Color accent, float height = 64)
+        public static Slider Slider(Transform parent, Color accent, float height = 64, float thumb = 0f, float track = 16f)
         {
             var root = Rect(parent, "slider");
             var hit = Img(root, Art.White, new Color(0, 0, 0, 0), "hit"); hit.rectTransform.Fill(); hit.raycastTarget = true; hit.type = Image.Type.Simple;
-            float track = 16, pad = height / 2;
+            float pad = height / 2;
+            // Optional compact thumb: keeps the full-height touch area but draws a smaller knob.
+            float thumbD = thumb > 0f ? Mathf.Min(thumb, height) : height * 0.78f;
+            float thumbInset = (height - thumbD) * 0.5f;
             var bg = Img(root, Art.Rounded, new Color(0, 0, 0, 0.65f), "track");
             bg.rectTransform.anchorMin = new Vector2(0, 0.5f); bg.rectTransform.anchorMax = new Vector2(1, 0.5f);
             bg.rectTransform.sizeDelta = new Vector2(-pad * 0.5f, track); bg.rectTransform.anchoredPosition = Vector2.zero;
@@ -231,9 +234,9 @@ namespace Ashfall
             var glow = Img(fill.transform, Art.Gradient, new Color(1, 1, 1, 0.28f), "shine"); glow.type = Image.Type.Simple; glow.rectTransform.Fill();
             var handleArea = Rect(root, "handleArea"); handleArea.Fill(pad * 0.5f, 0, pad * 0.5f, 0);
             var handle = Img(handleArea, Art.Circle, Color.white, "thumb");
-            handle.rectTransform.sizeDelta = new Vector2(height * 0.78f, 0); // height follows the area via anchors
-            handle.rectTransform.offsetMin = new Vector2(handle.rectTransform.offsetMin.x, height * 0.11f);
-            handle.rectTransform.offsetMax = new Vector2(handle.rectTransform.offsetMax.x, -height * 0.11f);
+            handle.rectTransform.sizeDelta = new Vector2(thumbD, 0); // height follows the area via anchors
+            handle.rectTransform.offsetMin = new Vector2(handle.rectTransform.offsetMin.x, thumbInset);
+            handle.rectTransform.offsetMax = new Vector2(handle.rectTransform.offsetMax.x, -thumbInset);
             var ring = Img(handle.transform, Art.Ring, accent, "ring"); ring.rectTransform.Fill(-3, -3, -3, -3);
             var s = root.gameObject.AddComponent<UnityEngine.UI.Slider>();
             s.fillRect = fill.rectTransform; s.handleRect = handle.rectTransform; s.targetGraphic = handle;
