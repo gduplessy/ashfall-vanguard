@@ -51,15 +51,49 @@ namespace Ashfall
             return img;
         }
 
+        public static void BottomShade(Transform parent, float height, float opacity)
+        {
+            var shade = Img(parent, Art.Gradient, new Color(0.015f, 0.02f, 0.03f, opacity), "bottomShade");
+            var rt = shade.rectTransform.HStretch(0, height, height * 0.5f);
+            // Flip around the center so the gradient stays above the bottom edge.
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.localScale = new Vector3(1, -1, 1);
+        }
+
+        public static RectTransform Rating(Transform parent, int stars, float size)
+        {
+            var group = Rect(parent, "rating");
+            for (int i = 0; i < 3; i++)
+            {
+                var star = Img(group, Art.Star, i < stars ? new Color(1f, 0.79f, 0.25f) : new Color(0.32f, 0.34f, 0.36f));
+                star.rectTransform.At(0.5f, 0.5f, size, size, (i - 1) * size * 1.1f);
+            }
+            return group;
+        }
+
         public static Image Panel(Transform parent, Color c, bool border = false)
         {
+            if (border) return Panel(parent, c, out _);
+            return Img(parent, Art.Rounded, c, "panel");
+        }
+
+        public static Image Panel(Transform parent, Color c, out Image border)
+        {
             var img = Img(parent, Art.Rounded, c, "panel");
-            if (border)
-            {
-                var b = Img(img.transform, Art.RoundedBorder, new Color(1, 1, 1, 0.12f), "border");
-                b.rectTransform.Fill();
-            }
+            border = Img(img.transform, Art.RoundedBorder, new Color(1, 1, 1, 0.12f), "border");
+            border.rectTransform.Fill();
             return img;
+        }
+
+        public static TextMeshProUGUI Pill(Transform parent, Color c, out Image bg, out Image border, float size = 20)
+        {
+            bg = Img(parent, Art.Rounded, new Color(c.r, c.g, c.b, 0.16f), "pill");
+            border = Img(bg.transform, Art.RoundedBorder, new Color(c.r, c.g, c.b, 0.55f), "border");
+            border.rectTransform.Fill();
+            var t = Txt(bg.transform, "", size, c, TextAlignmentOptions.Center, true);
+            t.characterSpacing = 4; t.textWrappingMode = TextWrappingModes.NoWrap;
+            t.rectTransform.Fill(14, 0, 14, 0);
+            return t;
         }
 
         /// <summary>Preserve-aspect sprite image (portraits, unit sprites).</summary>
@@ -131,13 +165,13 @@ namespace Ashfall
         }
 
         /// <summary>Makes any graphic clickable.</summary>
-        public static Button Clickable(Graphic g, Action onClick)
+        public static Button Clickable(Graphic g, Action onClick, bool pressScale = true)
         {
             g.raycastTarget = true;
             var b = g.gameObject.AddComponent<Button>();
             b.transition = Selectable.Transition.None;
             b.onClick.AddListener(() => onClick());
-            g.gameObject.AddComponent<PressScale>();
+            if (pressScale) g.gameObject.AddComponent<PressScale>();
             return b;
         }
 
@@ -204,6 +238,13 @@ namespace Ashfall
             r.anchorMin = min; r.anchorMax = max; r.offsetMin = r.offsetMax = Vector2.zero;
         }
 
+        public static Canvas SubCanvas(RectTransform rt, bool raycast = false)
+        {
+            var c = rt.GetComponent<Canvas>() ?? rt.gameObject.AddComponent<Canvas>();
+            if (raycast && rt.GetComponent<GraphicRaycaster>() == null) rt.gameObject.AddComponent<GraphicRaycaster>();
+            return c;
+        }
+
         public static string Num(float v)
         {
             if (v >= 1_000_000) return (v / 1_000_000f).ToString("0.0") + "M";
@@ -216,12 +257,15 @@ namespace Ashfall
     public class PressScale : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerExitHandler
     {
         float _target = 1f;
-        public void OnPointerDown(PointerEventData e) => _target = 0.94f;
-        public void OnPointerUp(PointerEventData e) => _target = 1f;
-        public void OnPointerExit(PointerEventData e) => _target = 1f;
+        bool _pressed, _active;
+        public void OnPointerDown(PointerEventData e) { _pressed = true; _active = true; _target = 0.94f; }
+        public void OnPointerUp(PointerEventData e) { _pressed = false; _active = true; _target = 1f; }
+        public void OnPointerExit(PointerEventData e) { _pressed = false; _active = true; _target = 1f; }
         void Update()
         {
+            if (!_active) return;
             float s = Mathf.Lerp(transform.localScale.x, _target, 1 - Mathf.Exp(-Time.unscaledDeltaTime * 25f));
+            if (!_pressed && Mathf.Abs(s - 1f) < 0.001f) { transform.localScale = Vector3.one; _active = false; return; }
             transform.localScale = new Vector3(s, s, 1);
         }
     }
@@ -234,9 +278,30 @@ namespace Ashfall
         void Awake() { _g = GetComponent<Graphic>(); if (_g) _a = _g.color.a; }
         void Update()
         {
+            if (_g != null && !_g.enabled) return;
             float k = (Mathf.Sin(Time.unscaledTime * Speed) + 1) * 0.5f;
             transform.localScale = Vector3.one * (1 + Amount * k);
             if (_g) { var c = _g.color; c.a = _a * Mathf.Lerp(0.55f, 1f, k); _g.color = c; }
+        }
+    }
+
+    /// <summary>Keeps a RectTransform matched to Screen.safeArea across orientation/cutout/bar changes.</summary>
+    public class SafeAreaFitter : MonoBehaviour
+    {
+        Rect _lastSa;
+        int _lastW, _lastH;
+        void Awake() => Apply();
+        void Update()
+        {
+            if (Screen.safeArea != _lastSa || Screen.width != _lastW || Screen.height != _lastH)
+                Apply();
+        }
+        void Apply()
+        {
+            _lastSa = Screen.safeArea;
+            _lastW = Screen.width;
+            _lastH = Screen.height;
+            if (_lastW > 0 && _lastH > 0) UI.SafeArea((RectTransform)transform);
         }
     }
 }

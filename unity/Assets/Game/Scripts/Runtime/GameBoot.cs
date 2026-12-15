@@ -25,6 +25,7 @@ namespace Ashfall
             I = this;
             QualitySettings.SetQualityLevel(QualitySettings.names.Length - 1, true);
             QualitySettings.vSyncCount = 0;
+            QualitySettings.anisotropicFiltering = AnisotropicFiltering.Disable;
             Application.targetFrameRate = 120;           // Pixel 11 Pro panel max
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
 
@@ -34,7 +35,8 @@ namespace Ashfall
             BuildPost();
             BuildUi();
             gameObject.AddComponent<Fx>();
-            gameObject.AddComponent<Sfx>();
+            var sfx = gameObject.AddComponent<Sfx>();
+            sfx.Muted = SaveData.Current.muted;
             ShowMenu();
         }
 
@@ -49,14 +51,8 @@ namespace Ashfall
             Cam.transform.position = new Vector3(0, 0, -10);
             var data = Cam.GetUniversalAdditionalCameraData();
             data.renderPostProcessing = true;
-            data.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
-            data.antialiasingQuality = AntialiasingQuality.High;
+            data.antialiasing = AntialiasingMode.None;
             go.AddComponent<CameraRig>();
-
-            var light = new GameObject("Global Light").AddComponent<Light2D>();
-            light.lightType = Light2D.LightType.Global;
-            light.intensity = 1f;
-            light.color = Color.white;
         }
 
         void BuildPost()
@@ -68,7 +64,7 @@ namespace Ashfall
             var p = ScriptableObject.CreateInstance<VolumeProfile>();
             var bloom = p.Add<Bloom>(true);
             bloom.threshold.Override(0.9f); bloom.intensity.Override(1.1f); bloom.scatter.Override(0.72f);
-            bloom.tint.Override(new Color(1f, 0.85f, 0.7f)); bloom.highQualityFiltering.Override(true);
+            bloom.tint.Override(new Color(1f, 0.85f, 0.7f)); bloom.highQualityFiltering.Override(false);
             var tone = p.Add<Tonemapping>(true); tone.mode.Override(TonemappingMode.ACES);
             var ca = p.Add<ColorAdjustments>(true);
             ca.postExposure.Override(0.1f); ca.contrast.Override(14f); ca.saturation.Override(8f);
@@ -76,8 +72,6 @@ namespace Ashfall
             smh.shadows.Override(new Vector4(0.88f, 0.98f, 1.06f, 0f));
             smh.highlights.Override(new Vector4(1.06f, 1f, 0.9f, 0f));
             var vig = p.Add<Vignette>(true); vig.intensity.Override(0.3f); vig.smoothness.Override(0.45f);
-            var chroma = p.Add<ChromaticAberration>(true); chroma.intensity.Override(0.06f);
-            var grain = p.Add<FilmGrain>(true); grain.type.Override(FilmGrainLookup.Thin1); grain.intensity.Override(0.12f);
             Volume.profile = p;
         }
 
@@ -94,19 +88,24 @@ namespace Ashfall
             go.AddComponent<GraphicRaycaster>();
             UiFull = UI.Rect(go.transform, "Full").Fill();
             UiRoot = UI.Rect(go.transform, "Safe");
-            UI.SafeArea(UiRoot);
+            UiRoot.gameObject.AddComponent<SafeAreaFitter>();
 
             var es = new GameObject("EventSystem");
             es.AddComponent<EventSystem>();
             es.AddComponent<InputSystemUIInputModule>();
         }
 
+        public bool IsActiveScreen(Component screen) => _screen != null && screen != null && _screen == screen.gameObject;
+
         public void Clear()
         {
-            if (_screen != null) Destroy(_screen);
-            foreach (Transform t in UiFull) Destroy(t.gameObject);
-            foreach (Transform t in UiRoot) Destroy(t.gameObject);
+            Time.timeScale = 1f;
+            if (_screen != null) { _screen.SetActive(false); Destroy(_screen); _screen = null; }
+            foreach (Transform t in UiFull) { t.gameObject.SetActive(false); Destroy(t.gameObject); }
+            foreach (Transform t in UiRoot) { t.gameObject.SetActive(false); Destroy(t.gameObject); }
             Fx.I?.ClearAll();
+            if (CameraRig.I) { CameraRig.I.Drift = false; CameraRig.I.ResetPos(); }
+            if (Sfx.I) Sfx.I.Ambience(0);
         }
 
         GameObject NewScreen<T>() where T : Component
@@ -117,15 +116,17 @@ namespace Ashfall
             return _screen;
         }
 
-        public void ShowMenu() => NewScreen<MenuScreen>();
-        public void ShowMap() { Art.RerollStageMap(); NewScreen<MapScreen>(); }
+        public void ShowMenu() { NewScreen<MenuScreen>(); Art.UnloadStageMap(); }
+        public void ShowMap() { Art.RerollStageMap(); NewScreen<MapScreen>(); Art.UnloadStageMap(); }
         public void ShowFormation(int level) { NewScreen<FormationScreen>().GetComponent<FormationScreen>().Init(level); }
+        public void ShowEndlessFormation() { NewScreen<FormationScreen>().GetComponent<FormationScreen>().InitEndless(); }
         public void ShowBattle(int level)
         {
             // Regular zones: lane push. Boss zones: real-time arena.
             if (Sim.Campaign.Get(level).IsBoss) NewScreen<ArenaScreen>().GetComponent<ArenaScreen>().Init(level);
             else NewScreen<LaneScreen>().GetComponent<LaneScreen>().Init(level);
         }
+        public void ShowEndlessBattle() { NewScreen<LaneScreen>().GetComponent<LaneScreen>().InitEndless(); }
         public void ShowReport(Sim.BattleResult r, Sim.LevelDef level, System.Collections.Generic.List<string> notes)
         { NewScreen<ReportScreen>().GetComponent<ReportScreen>().Init(r, level, notes); }
     }

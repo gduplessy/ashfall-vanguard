@@ -18,6 +18,7 @@ public static class BuildTool
 {
     const string ScenePath = "Assets/Game/Scenes/Main.unity";
     const string ApkPath = "../Builds/AshfallVanguard.apk";
+    const string AabPath = "../Builds/AshfallVanguard.aab";
 
     [MenuItem("Ashfall/Setup Project")]
     public static void Setup()
@@ -39,6 +40,8 @@ public static class BuildTool
         if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
             EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android);
         EditorUserBuildSettings.buildAppBundle = false;
+        PlayerSettings.Android.useCustomKeystore = false;
+        PlayerSettings.Android.minifyRelease = false;
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(ApkPath)));
         var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
         {
@@ -50,6 +53,69 @@ public static class BuildTool
         var s = report.summary;
         Debug.Log($"[Ashfall] Build {s.result}: {s.outputPath} {s.totalSize / (1024 * 1024)} MB, {s.totalErrors} errors, {s.totalTime}");
         if (Application.isBatchMode) EditorApplication.Exit(s.result == BuildResult.Succeeded ? 0 : 1);
+    }
+
+    [MenuItem("Ashfall/Build Android Release AAB")]
+    public static void BuildAndroidRelease()
+    {
+        string ksPath = Environment.GetEnvironmentVariable("ANDROID_KEYSTORE_PATH");
+        string ksPass = Environment.GetEnvironmentVariable("ANDROID_KEYSTORE_PASS");
+        string aliasName = Environment.GetEnvironmentVariable("ANDROID_KEYALIAS_NAME");
+        string aliasPass = Environment.GetEnvironmentVariable("ANDROID_KEYALIAS_PASS");
+        if (string.IsNullOrWhiteSpace(ksPath) || string.IsNullOrWhiteSpace(ksPass) ||
+            string.IsNullOrWhiteSpace(aliasName) || string.IsNullOrWhiteSpace(aliasPass) ||
+            !File.Exists(ksPath))
+        {
+            Debug.LogError("[Ashfall] Missing release signing env vars (ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASS, ANDROID_KEYALIAS_NAME, ANDROID_KEYALIAS_PASS) or keystore file not found.");
+            if (Application.isBatchMode) EditorApplication.Exit(1);
+            return;
+        }
+
+        ConfigurePlayer();
+        ConfigureUrp();
+        if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
+            EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android);
+
+        BuildResult result = BuildResult.Failed;
+        try
+        {
+            PlayerSettings.Android.useCustomKeystore = true;
+            PlayerSettings.Android.keystoreName = ksPath;
+            PlayerSettings.Android.keystorePass = ksPass;
+            PlayerSettings.Android.keyaliasName = aliasName;
+            PlayerSettings.Android.keyaliasPass = aliasPass;
+            PlayerSettings.Android.minifyRelease = true;
+            EditorUserBuildSettings.buildAppBundle = true;
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(AabPath)));
+            var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+            {
+                scenes = new[] { ScenePath },
+                locationPathName = AabPath,
+                target = BuildTarget.Android,
+                options = BuildOptions.None,
+            });
+            var s = report.summary;
+            result = s.result;
+            Debug.Log($"[Ashfall] Release AAB {s.result}: {s.outputPath} {s.totalSize / (1024 * 1024)} MB, {s.totalErrors} errors, {s.totalTime}");
+        }
+        finally
+        {
+            PlayerSettings.Android.keystorePass = "";
+            PlayerSettings.Android.keyaliasPass = "";
+            PlayerSettings.Android.useCustomKeystore = false;
+        }
+        if (Application.isBatchMode) EditorApplication.Exit(result == BuildResult.Succeeded ? 0 : 1);
+    }
+
+    static void ApplyVersioning()
+    {
+        string versionFile = Path.GetFullPath("../VERSION");
+        string ver = File.Exists(versionFile) ? File.ReadAllText(versionFile).Trim() : "0.1.0";
+        if (string.IsNullOrEmpty(ver)) ver = "0.1.0";
+        PlayerSettings.bundleVersion = ver;
+        string vcRaw = Environment.GetEnvironmentVariable("ANDROID_VERSION_CODE");
+        if (!string.IsNullOrWhiteSpace(vcRaw) && int.TryParse(vcRaw.Trim(), out int vc) && vc > 0)
+            PlayerSettings.Android.bundleVersionCode = vc;
     }
 
     static void ImportTmpEssentials()
@@ -76,7 +142,6 @@ public static class BuildTool
             AssetDatabase.CreateAsset(m, path);
         }
         Mat("Additive", "Ashfall/AdditiveGlow", 3f);
-        Mat("Lit", "Universal Render Pipeline/2D/Sprite-Lit-Default");
         Mat("Unlit", "Universal Render Pipeline/2D/Sprite-Unlit-Default");
     }
 
@@ -95,11 +160,13 @@ public static class BuildTool
         PlayerSettings.companyName = "punchdev";
         PlayerSettings.productName = "Ashfall Vanguard";
         PlayerSettings.SetApplicationIdentifier(android, "com.punchdev.vanguard");
-        PlayerSettings.bundleVersion = "0.1.0";
-        PlayerSettings.Android.bundleVersionCode = 1;
+        ApplyVersioning();
         PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
         PlayerSettings.SetScriptingBackend(android, ScriptingImplementation.IL2CPP);
         PlayerSettings.SetIl2CppCompilerConfiguration(android, Il2CppCompilerConfiguration.Release);
+        PlayerSettings.SetManagedStrippingLevel(android, ManagedStrippingLevel.Medium);
+        PlayerSettings.SetIl2CppCodeGeneration(android, Il2CppCodeGeneration.OptimizeSize);
+        PlayerSettings.usePlayerLog = false;
         PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
         PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
         PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.Vulkan });
@@ -110,7 +177,7 @@ public static class BuildTool
         PlayerSettings.SplashScreen.showUnityLogo = false;
         PlayerSettings.gpuSkinning = true;
 
-        var icon = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Game/Resources/Art/app_icon.png");
+        var icon = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Game/Icons/app_icon.png");
         if (icon != null) PlayerSettings.SetIcons(NamedBuildTarget.Unknown, new[] { icon }, IconKind.Any);
 
         // Use the top quality level everywhere.
@@ -118,7 +185,7 @@ public static class BuildTool
         QualitySettings.SetQualityLevel(top, true);
         QualitySettings.vSyncCount = 0;
         QualitySettings.antiAliasing = 0;
-        QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
+        QualitySettings.anisotropicFiltering = AnisotropicFiltering.Disable;
     }
 
     static void ConfigureUrp()
@@ -138,5 +205,13 @@ public static class BuildTool
         }
         QualitySettings.SetQualityLevel(QualitySettings.names.Length - 1, true);
         EditorUtility.SetDirty(urp);
+    }
+
+    [MenuItem("Ashfall/Reimport Art")]
+    public static void ReimportArt()
+    {
+        AssetDatabase.ImportAsset("Assets/Game/Resources/Art", ImportAssetOptions.ImportRecursive | ImportAssetOptions.ForceUpdate);
+        AssetDatabase.SaveAssets();
+        Debug.Log("[Ashfall] Reimported Assets/Game/Resources/Art");
     }
 }

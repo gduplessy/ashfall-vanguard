@@ -1,7 +1,7 @@
+using System.Collections;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
-using UnityEngine.Rendering.Universal;
 
 namespace Ashfall
 {
@@ -13,19 +13,20 @@ namespace Ashfall
         class P
         {
             public Transform T; public SpriteRenderer Sr;
-            public Vector2 Vel; public float Life, Max, Grav, Drag, RotVel, S0, S1;
-            public Color C0, C1; public bool Active; public bool Stretch;
+            public Vector2 Pos, Vel; public float Life, Max, Grav, Drag, RotVel, S0, S1;
+            public Color C0, C1; public bool Active; public bool Stretch; public bool CustomScale;
+            public int ActiveIdx = -1;
         }
 
-        class L { public Light2D Light; public float Life, Max, I0; public bool Active; }
         class Txt { public TextMeshPro T; public float Life, Max; public Vector3 Vel; public bool Active; public float Scale; }
 
         const int PoolSize = 900;
+        const int DecalPoolSize = 160;
         readonly List<P> _ps = new List<P>(PoolSize);
-        readonly List<L> _ls = new List<L>();
+        readonly List<P> _activePs = new List<P>(PoolSize);
         readonly List<Txt> _ts = new List<Txt>();
-        readonly List<SpriteRenderer> _decals = new List<SpriteRenderer>();
-        int _next;
+        readonly SpriteRenderer[] _decals = new SpriteRenderer[DecalPoolSize];
+        int _next, _decalCursor;
         Transform _root;
         public bool Ambient;
 
@@ -37,8 +38,15 @@ namespace Ashfall
             {
                 var go = new GameObject("p"); go.transform.SetParent(_root, false);
                 var sr = go.AddComponent<SpriteRenderer>();
-                go.SetActive(false);
+                sr.enabled = false;
                 _ps.Add(new P { T = go.transform, Sr = sr });
+            }
+            for (int i = 0; i < DecalPoolSize; i++)
+            {
+                var go = new GameObject("d"); go.transform.SetParent(_root, false);
+                var sr = go.AddComponent<SpriteRenderer>();
+                sr.sharedMaterial = Art.Lit; sr.sortingOrder = -29000; sr.enabled = false;
+                _decals[i] = sr;
             }
             for (int i = 0; i < 40; i++)
             {
@@ -55,10 +63,11 @@ namespace Ashfall
 
         public void ClearAll()
         {
-            foreach (var p in _ps) { p.Active = false; p.T.gameObject.SetActive(false); }
+            for (int i = 0; i < _activePs.Count; i++) { var p = _activePs[i]; p.Active = false; p.ActiveIdx = -1; p.Sr.enabled = false; }
+            _activePs.Clear();
             foreach (var t in _ts) { t.Active = false; t.T.gameObject.SetActive(false); }
-            foreach (var d in _decals) if (d) Destroy(d.gameObject);
-            _decals.Clear();
+            for (int i = 0; i < DecalPoolSize; i++) if (_decals[i]) _decals[i].enabled = false;
+            _decalCursor = 0;
             Ambient = false;
         }
 
@@ -71,8 +80,15 @@ namespace Ashfall
                 if (!c.Active) { p = c; _next = (_next + i + 1) % PoolSize; break; }
             }
             if (p == null) { p = _ps[_next]; _next = (_next + 1) % PoolSize; } // steal oldest-ish
-            p.Active = true; p.Stretch = false;
-            p.T.gameObject.SetActive(true);
+            if (!p.Active)
+            {
+                p.Active = true;
+                p.ActiveIdx = _activePs.Count;
+                _activePs.Add(p);
+                p.Sr.enabled = true;
+            }
+            p.Stretch = false; p.CustomScale = false;
+            p.Pos = pos;
             p.T.position = new Vector3(pos.x, pos.y, 0);
             p.T.rotation = Quaternion.Euler(0, 0, rot);
             p.Sr.sprite = s; p.Sr.sharedMaterial = m; p.Sr.sortingOrder = order; p.Sr.color = c0;
@@ -86,16 +102,25 @@ namespace Ashfall
         void Update()
         {
             float dt = Time.deltaTime;
-            for (int i = 0; i < PoolSize; i++)
+            for (int i = _activePs.Count - 1; i >= 0; i--)
             {
-                var p = _ps[i];
-                if (!p.Active) continue;
+                var p = _activePs[i];
                 p.Life += dt;
                 float k = p.Life / p.Max;
-                if (k >= 1) { p.Active = false; p.T.gameObject.SetActive(false); continue; }
+                if (k >= 1f)
+                {
+                    p.Active = false;
+                    p.Sr.enabled = false;
+                    int last = _activePs.Count - 1;
+                    if (i != last) { var tail = _activePs[last]; _activePs[i] = tail; tail.ActiveIdx = i; }
+                    _activePs.RemoveAt(last);
+                    p.ActiveIdx = -1;
+                    continue;
+                }
                 p.Vel.y -= p.Grav * dt;
                 p.Vel *= 1f / (1f + p.Drag * dt);
-                p.T.position += (Vector3)(p.Vel * dt);
+                p.Pos += p.Vel * dt;
+                p.T.position = new Vector3(p.Pos.x, p.Pos.y, 0);
                 if (p.Stretch)
                 {
                     float sp = p.Vel.magnitude;
@@ -106,20 +131,13 @@ namespace Ashfall
                 else
                 {
                     if (p.RotVel != 0) p.T.Rotate(0, 0, p.RotVel * dt);
-                    p.T.localScale = Vector3.one * Mathf.Lerp(p.S0, p.S1, k);
+                    if (!p.CustomScale) p.T.localScale = Vector3.one * Mathf.Lerp(p.S0, p.S1, k);
                 }
                 p.Sr.color = Color.Lerp(p.C0, p.C1, k);
             }
-            foreach (var l in _ls)
+            for (int i = 0; i < _ts.Count; i++)
             {
-                if (!l.Active) continue;
-                l.Life += dt;
-                float k = l.Life / l.Max;
-                if (k >= 1) { l.Active = false; l.Light.gameObject.SetActive(false); continue; }
-                l.Light.intensity = l.I0 * (1 - k) * (1 - k);
-            }
-            foreach (var t in _ts)
-            {
+                var t = _ts[i];
                 if (!t.Active) continue;
                 t.Life += dt;
                 float k = t.Life / t.Max;
@@ -133,11 +151,35 @@ namespace Ashfall
             if (Ambient) AmbientTick(dt);
         }
 
-        float _emberAcc, _smokeAcc;
+        float _emberAcc, _smokeAcc, _weatherAcc;
         void AmbientTick(float dt)
         {
             var cam = GameBoot.I.Cam;
             float h = cam.orthographicSize, w = h * cam.aspect;
+            if (Art.CurrentVariant == Art.StageVariant.NightRain)
+            {
+                _weatherAcc += dt * 42f;
+                while (_weatherAcc > 1)
+                {
+                    _weatherAcc--;
+                    var pos = new Vector2(Random.Range(-w - 1f, w + 2f), h + 1f);
+                    var vel = new Vector2(-3.5f, -24f);
+                    var p = Spawn(Art.Streak, Art.Additive, pos, vel, Random.Range(0.7f, 1.1f),
+                        new Color(0.65f, 0.82f, 1f, 0.32f), new Color(0.5f, 0.7f, 1f, 0.1f), 0.14f, 0.12f, 31900);
+                    p.Stretch = true;
+                }
+            }
+            else if (Art.CurrentVariant == Art.StageVariant.FoggyDawn)
+            {
+                _weatherAcc += dt * 18f;
+                while (_weatherAcc > 1)
+                {
+                    _weatherAcc--;
+                    var pos = new Vector2(Random.Range(-w - 1f, w + 1f), h + 0.5f);
+                    Spawn(Art.Dot, Art.Unlit, pos, new Vector2(Random.Range(-0.9f, -0.2f), Random.Range(-1.8f, -0.9f)), Random.Range(5f, 9f),
+                        new Color(0.85f, 0.84f, 0.82f, 0.45f), new Color(0.8f, 0.8f, 0.8f, 0f), Random.Range(0.06f, 0.13f), 0.04f, 31900);
+                }
+            }
             _emberAcc += dt * 14f;
             while (_emberAcc > 1)
             {
@@ -170,6 +212,7 @@ namespace Ashfall
         {
             float ang = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
             var p = Spawn(Art.Streak, Art.AdditiveHot, pos + dir * 0.15f, Vector2.zero, 0.07f, new Color(1, 0.8f, 0.4f), new Color(1, 0.4f, 0.1f, 0), 0.6f, 0.4f, 31000, 0, 0, ang);
+            p.CustomScale = true;
             p.T.localScale = new Vector3(0.7f, 0.25f, 1);
             Spawn(Art.Glow, Art.Additive, pos, Vector2.zero, 0.08f, new Color(1, 0.7f, 0.3f), new Color(1, 0.3f, 0, 0), 0.7f, 0.3f, 31000);
         }
@@ -202,14 +245,15 @@ namespace Ashfall
 
         public void Decal(Vector2 pos, Color c, float size, Sprite s = null)
         {
-            var go = new GameObject("decal");
-            go.transform.position = pos;
-            go.transform.rotation = Quaternion.Euler(0, 0, Random.Range(0, 360));
-            go.transform.localScale = new Vector3(size, size * 0.55f, 1);
-            var sr = go.AddComponent<SpriteRenderer>();
-            sr.sprite = s ?? Art.Splat; sr.color = c; sr.sharedMaterial = Art.Lit; sr.sortingOrder = -29000;
-            _decals.Add(sr);
-            if (_decals.Count > 160) { if (_decals[0]) Destroy(_decals[0].gameObject); _decals.RemoveAt(0); }
+            var sr = _decals[_decalCursor];
+            _decalCursor = (_decalCursor + 1) % DecalPoolSize;
+            var t = sr.transform;
+            t.position = pos;
+            t.rotation = Quaternion.Euler(0, 0, Random.Range(0, 360));
+            t.localScale = new Vector3(size, size * 0.55f, 1);
+            sr.sprite = s ?? Art.Splat;
+            sr.color = c;
+            sr.enabled = true;
         }
 
         public void Explosion(Vector2 pos, float scale, Color tint)
@@ -260,6 +304,38 @@ namespace Ashfall
             Spawn(Art.Smoke, Art.AdditiveHot, from, (to - from) / life, life, c, new Color(0.7f, 0.08f, 0, 0), 0.25f, 0.9f, 31000, -1.5f, 0.6f, Random.Range(0, 360), Random.Range(-200, 200));
         }
 
+        public void LightningArc(Vector2 from, Vector2 to, Color c)
+        {
+            const int segs = 4;
+            Vector2 prev = from;
+            Vector2 dir = to - from;
+            Vector2 perp = dir.sqrMagnitude > 0.001f ? new Vector2(-dir.y, dir.x).normalized : Vector2.right;
+            for (int i = 1; i <= segs; i++)
+            {
+                float t = i / (float)segs;
+                Vector2 next = i == segs ? to : Vector2.Lerp(from, to, t) + perp * Random.Range(-0.35f, 0.35f);
+                Vector2 d = next - prev;
+                float len = Mathf.Max(0.05f, d.magnitude);
+                float ang = Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg;
+                var p = Spawn(Art.Streak, Art.AdditiveHot, (prev + next) * 0.5f, Vector2.zero, 0.12f, c, new Color(c.r, c.g, c.b, 0), 1f, 1f, 31400, 0, 0, ang);
+                p.CustomScale = true;
+                p.T.localScale = new Vector3(len * 1.15f, 0.22f, 1);
+                prev = next;
+            }
+            Glow(to, c, 0.9f, 0.14f);
+        }
+
+        public void Beam(Vector2 from, float height, float width, Color c)
+        {
+            var center = from + new Vector2(0, height * 0.5f);
+            var p = Spawn(Art.Streak, Art.AdditiveHot, center, Vector2.zero, 0.08f, c, new Color(c.r, c.g, c.b, 0), 1f, 1f, 31350, 0, 0, 90f);
+            p.CustomScale = true;
+            p.T.localScale = new Vector3(height, width, 1);
+            var core = Spawn(Art.Streak, Art.AdditiveHot, center, Vector2.zero, 0.06f, Color.white, new Color(1, 1, 1, 0), 1f, 1f, 31360, 0, 0, 90f);
+            core.CustomScale = true;
+            core.T.localScale = new Vector3(height, width * 0.38f, 1);
+        }
+
         public void Debris(Vector2 pos, Color c)
         {
             var v = new Vector2(Random.Range(-4f, 4f), Random.Range(3f, 8f));
@@ -292,14 +368,47 @@ namespace Ashfall
         }
     }
 
-    /// <summary>Camera shake + slow cinematic drift.</summary>
+    /// <summary>Camera shake, slow cinematic drift, and pause-safe hit-stop.</summary>
     public class CameraRig : MonoBehaviour
     {
         public static CameraRig I { get; private set; }
         float _trauma; Vector3 _base; public bool Drift;
+        bool _inHitStop; Coroutine _hitStopCo;
         void Awake() { I = this; _base = transform.position; }
+        void OnDisable() { if (_inHitStop) { _inHitStop = false; if (Time.timeScale > 0.01f) Time.timeScale = 1f; } }
         public void Shake(float amount) => _trauma = Mathf.Min(1f, _trauma + amount);
         public void ResetPos() { transform.position = _base; _trauma = 0; }
+        public void HitStop(float unscaledSeconds = 0.045f)
+        {
+            if (Time.timeScale <= 0.01f) return; // NEVER unpause a paused game
+            if (_hitStopCo != null) StopCoroutine(_hitStopCo);
+            _hitStopCo = StartCoroutine(HitStopRoutine(unscaledSeconds));
+        }
+        IEnumerator HitStopRoutine(float sec)
+        {
+            _inHitStop = true;
+            Time.timeScale = 0.08f;
+            try
+            {
+#if ASHFALL_PREVIEW && UNITY_STANDALONE_WIN
+                // Frame capture can be slower or faster than real time. Don't let disk I/O
+                // change how many simulated ticks are spent in hit-stop.
+                if (PreviewReplay.Recording)
+                {
+                    int frames = Mathf.Max(1, Mathf.CeilToInt(sec * Time.captureFramerate));
+                    for (int i = 0; i < frames; i++) yield return null;
+                }
+                else
+#endif
+                    yield return new WaitForSecondsRealtime(sec);
+            }
+            finally
+            {
+                _inHitStop = false;
+                if (Time.timeScale > 0.01f) Time.timeScale = 1f;
+                _hitStopCo = null;
+            }
+        }
         void LateUpdate()
         {
             float t = Time.time;
