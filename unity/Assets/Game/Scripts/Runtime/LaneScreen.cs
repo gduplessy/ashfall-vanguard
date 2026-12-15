@@ -117,12 +117,15 @@ namespace Ashfall
         // Firing still reads _figPos. Only the sprite and its shoulder light follow this pose.
         struct MarchPose
         {
-            public Vector2 Feet;
-            public float Joining, Leaving;
+            public Vector2 Feet, FromRank;
+            public float Joining, Leaving, FallSide;
         }
         readonly MarchPose[] _marchPoses = new MarchPose[MaxFigures];
         readonly SpriteRenderer[] _shoulderLights = new SpriteRenderer[MaxFigures];
-        Vector2 _rankExtent;
+        Vector2 _rankExtent, _roadblockEdge;
+        int _roadblockLosses;
+        float _regroup;
+        int VisibleFigures => Mathf.Clamp(Mathf.CeilToInt(_soldiers), 0, MaxFigures);
         readonly List<Vector2> _figPos = new List<Vector2>();
         int _bulletCursor;
         int _lastShownSoldiers = -1, _lastShownWeapon = -1, _lastProgPct = -1, _lastEndlessSec = -1, _lastEndlessKills = -1;
@@ -821,7 +824,10 @@ namespace Ashfall
                 else if (change < 0)
                 {
                     Vector2 at = row.Barrier.transform.position;
+                    int before = VisibleFigures;
                     LoseSoldiers(-change, at);
+                    _roadblockLosses = before - VisibleFigures;
+                    _roadblockEdge = at + Vector2.right * (Mathf.Sign(edge) * CombatTuning.RoadblockWidth * 0.5f);
                     Fx.I.Sparks(at, 14, Art.Orange);
                     CameraRig.I.Shake(0.12f);
                 }
@@ -1306,6 +1312,48 @@ namespace Ashfall
             return _countChange < 0 ? -beat : beat;
         }
 
+        // Move casualties to the pool tail via adjacent ranks. Only the visuals
+        // trade places, so each survivor steps into the gap behind a neighbour.
+        void OpenFlank(int previous, int visible)
+        {
+            int count = Mathf.Min(_roadblockLosses, previous - visible);
+            _roadblockLosses = 0; // A pickup in the same tick can cancel the visible loss.
+            if (count <= 0) return;
+            _regroup = 0.44f;
+            for (int i = 0; i < previous; i++) _marchPoses[i].FromRank = MarchRanks[i];
+
+            for (int tail = previous - 1; tail >= previous - count; tail--)
+            {
+                int hole = 0;
+                float nearest = float.MaxValue;
+                for (int i = 0; i <= tail; i++)
+                {
+                    Vector2 feet = _figs[i].transform.position;
+                    float distance = (feet + Vector2.up * 0.5f - _roadblockEdge).sqrMagnitude;
+                    if (distance < nearest) { nearest = distance; hole = i; }
+                }
+
+                while (hole != tail)
+                {
+                    int next = tail;
+                    float best = (MarchRanks[hole] - MarchRanks[tail]).sqrMagnitude;
+                    // Neighbours are one column or a half-column and one row away.
+                    for (int i = 0; i <= tail && best > 0f; i++)
+                    {
+                        if ((MarchRanks[i] - MarchRanks[hole]).sqrMagnitude > 1.25f) continue;
+                        float distance = (MarchRanks[i] - MarchRanks[tail]).sqrMagnitude;
+                        if (distance < best) { best = distance; next = i; }
+                    }
+                    (_figs[hole], _figs[next]) = (_figs[next], _figs[hole]);
+                    (_shoulderLights[hole], _shoulderLights[next]) = (_shoulderLights[next], _shoulderLights[hole]);
+                    (_marchPoses[hole], _marchPoses[next]) = (_marchPoses[next], _marchPoses[hole]);
+                    hole = next;
+                }
+                _marchPoses[tail].Feet = _figs[tail].transform.position;
+                _marchPoses[tail].FallSide = Mathf.Sign(_roadblockEdge.x);
+            }
+        }
+
         // Recycle the original renderer after a short fall. A replacement can claim
         // this same slot immediately, even while its previous occupant is fading.
         void DropFigure(int i, bool lost, float dt)
@@ -1322,7 +1370,8 @@ namespace Ashfall
             pose.Leaving = Mathf.Max(0f, pose.Leaving - dt);
             if (pose.Leaving <= 0f) { sr.gameObject.SetActive(false); return; }
             float t = 1f - pose.Leaving / 0.4f;
-            float side = MarchRanks[i].x == 0f ? (i % 2 == 0 ? 1f : -1f) : Mathf.Sign(MarchRanks[i].x);
+            float side = pose.FallSide != 0f ? pose.FallSide :
+                MarchRanks[i].x == 0f ? (i % 2 == 0 ? 1f : -1f) : Mathf.Sign(MarchRanks[i].x);
             var pos = pose.Feet + new Vector2(side * t * (2f - t) * 0.85f, t * (0.55f - 1.85f * t));
             sr.transform.SetPositionAndRotation(pos, Quaternion.Euler(0, 0, -side * t * 84f));
             float fade = Mathf.Clamp01((1f - t) * 2f);
@@ -1335,9 +1384,12 @@ namespace Ashfall
 
         void UpdateFigures(float dt)
         {
-            int visible = Mathf.Clamp(Mathf.CeilToInt(_soldiers), 0, MaxFigures);
+            int visible = VisibleFigures;
             int previous = _slotCount;
             bool initial = previous < 0;
+            if (_roadblockLosses > 0) OpenFlank(previous, visible);
+            _regroup = Mathf.Max(0f, _regroup - dt);
+            float hold = Mathf.SmoothStep(0f, 1f, _regroup / 0.28f);
             if (visible != _slotCount) ArrangeRanks(visible);
             float curb = Mathf.Abs(_squadX) / (RoadHalf - 0.6f);
             // A gate payoff spreads the new ranks out before they settle back into formation.
@@ -1413,7 +1465,7 @@ namespace Ashfall
                     float dx = brawler ? (sr.flipX ? 0.07f : -0.07f) : 0f;
                     stripe.localPosition = new Vector3(dx * size.y, shoulder * size.y, 0f);
                     stripe.localScale = new Vector3(size.x * 0.88f, size.y * 0.22f, 1f);
-                    _marchPoses[i].Leaving = 0f;
+                    _marchPoses[i] = new MarchPose { FromRank = MarchRanks[i] };
                     _marchPoses[i].Joining = initial ? 0f : 0.74f + ((i - previous) / 2 % 4) * 0.045f;
                     _figPos[i] = initial ? target : new Vector2(center + slot.x * 0.16f, _squadY - 1.7f);
                 }
@@ -1421,7 +1473,7 @@ namespace Ashfall
                 _figPos[i] = cur;
                 // Keep the old aim coordinates above. Only the rendered ranks fan out.
                 ref MarchPose pose = ref _marchPoses[i];
-                var rank = MarchRanks[i];
+                var rank = hold > 0f ? Vector2.Lerp(MarchRanks[i], pose.FromRank, hold) : MarchRanks[i];
                 var offset = Vector2.Scale(rank, pitch);
                 float back = Mathf.Clamp01(0.5f - rank.y * 0.125f);
                 offset.x -= _bank * back * 0.36f;

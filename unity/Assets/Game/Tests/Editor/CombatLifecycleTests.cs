@@ -44,6 +44,49 @@ namespace Ashfall.Tests
             }
         }
 
+        [TestCase(-1, 2)]
+        [TestCase(1, 2)]
+        [TestCase(-1, 0)]
+        public void RoadblockDropsNearestVisibleFiguresAndKeepsTheirLights(int side, int lost)
+        {
+            var root = new GameObject("flank test");
+            try
+            {
+                var screen = root.AddComponent<LaneScreen>();
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                FieldInfo Field(string name) => typeof(LaneScreen).GetField(name, flags);
+                var figures = (System.Collections.Generic.List<SpriteRenderer>)Field("_figs").GetValue(screen);
+                var lights = (SpriteRenderer[])Field("_shoulderLights").GetValue(screen);
+                var x = new[] { 3f, -3f, 2f, -2f, 1f, -1f, 0f };
+                foreach (float px in x)
+                {
+                    var figure = new GameObject("figure").AddComponent<SpriteRenderer>();
+                    figure.transform.SetParent(root.transform, false);
+                    figure.transform.position = new Vector3(px, 0f);
+                    var light = new GameObject("light").AddComponent<SpriteRenderer>();
+                    light.transform.SetParent(figure.transform, false);
+                    lights[figures.Count] = light;
+                    figures.Add(figure);
+                }
+                // The last two renderers are deliberately far from the impact.
+                // A same-frame pickup can also cancel the entire visible loss.
+                var original = figures.ToArray();
+                Field("_roadblockEdge").SetValue(screen, new Vector2(3f * side, 0.5f));
+                Field("_roadblockLosses").SetValue(screen, 2);
+                typeof(LaneScreen).GetMethod("OpenFlank", flags).Invoke(screen, new object[] { x.Length, x.Length - lost });
+
+                CollectionAssert.AreEquivalent(original, figures);
+                Assert.AreEqual(0, Field("_roadblockLosses").GetValue(screen));
+                for (int i = 0; i < x.Length; i++)
+                {
+                    Assert.AreSame(figures[i].transform, lights[i].transform.parent);
+                    if (lost == 0) Assert.AreSame(original[i], figures[i]);
+                    else Assert.AreEqual(i >= x.Length - lost, side * figures[i].transform.position.x >= 2f);
+                }
+            }
+            finally { Object.DestroyImmediate(root); }
+        }
+
         [TestCase(typeof(LaneScreen))]
         [TestCase(typeof(ArenaScreen))]
         public void BattleBalancesEnhancedTouchSubscription(System.Type screen)
