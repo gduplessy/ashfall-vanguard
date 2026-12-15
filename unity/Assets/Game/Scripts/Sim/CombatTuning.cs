@@ -20,6 +20,11 @@ namespace Ashfall.Sim
             return 0;
         }
 
+        // The leading rank collects a reward. Only the centre can hit a barrier,
+        // leaving time to correct a turn even with a large formation.
+        public static bool CrossingReached(float gap, float crowdRadius, int delta)
+            => gap <= (delta > 0 ? Math.Max(0.55f, crowdRadius * 0.9f) : 0.55f);
+
         public static float ZombieBaseHp(string kind)
         {
             switch (kind)

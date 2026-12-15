@@ -114,7 +114,15 @@ namespace Ashfall
         readonly List<Bullet> _bullets = new List<Bullet>();
         readonly List<Spit> _spits = new List<Spit>();
         readonly List<SpriteRenderer> _figs = new List<SpriteRenderer>();
-        readonly List<SpriteRenderer> _figShadows = new List<SpriteRenderer>();
+        // Firing still reads _figPos. Only the sprite and its shoulder light follow this pose.
+        struct MarchPose
+        {
+            public Vector2 Feet;
+            public float Joining, Leaving;
+        }
+        readonly MarchPose[] _marchPoses = new MarchPose[MaxFigures];
+        readonly SpriteRenderer[] _shoulderLights = new SpriteRenderer[MaxFigures];
+        Vector2 _rankExtent;
         readonly List<Vector2> _figPos = new List<Vector2>();
         int _bulletCursor;
         int _lastShownSoldiers = -1, _lastShownWeapon = -1, _lastProgPct = -1, _lastEndlessSec = -1, _lastEndlessKills = -1;
@@ -139,8 +147,10 @@ namespace Ashfall
         int _slotCount = -1;
         float _firewallY;
         float _soldiers, _startSoldiers, _peak;
-        float _nextCritLabel, _lossWindow, _pendingLoss;
-        Transform _squadHalo;
+        float _nextCritLabel, _lossWindow;
+        int _pendingLoss;
+        int _countChange;
+        SpriteRenderer _squadRim, _countPill, _countEdge, _countIcon;
         readonly SpriteRenderer[] _turnTrails = new SpriteRenderer[2];
         int _weapon, _weaponTierSpawned;
         float _fireRate = 1, _damage = 1, _range = 1, _armor = 0, _baseDmg = 1;
@@ -262,12 +272,11 @@ namespace Ashfall
 
             // Keep the whole formation legible on the wet road, even as it doubles in size.
             var halo = new GameObject("squad perimeter").AddComponent<SpriteRenderer>();
-            _squadHalo = halo.transform;
-            _squadHalo.SetParent(_world, false);
+            _squadRim = halo;
+            halo.transform.SetParent(_world, false);
             halo.sprite = Art.Ring;
             halo.sharedMaterial = Art.Additive;
             halo.sortingOrder = -27999;
-            halo.color = new Color(0.04f, 0.76f, 1f, 0.64f);
             for (int i = 0; i < _turnTrails.Length; i++)
             {
                 var trail = new GameObject("turn trail").AddComponent<SpriteRenderer>();
@@ -283,10 +292,14 @@ namespace Ashfall
             {
                 var go = new GameObject("soldier"); go.transform.SetParent(_world, false);
                 var sr = go.AddComponent<SpriteRenderer>(); sr.sharedMaterial = Art.Lit;
-                var sh = new GameObject("sh").AddComponent<SpriteRenderer>(); sh.transform.SetParent(go.transform, false);
-                sh.sprite = Art.Shadow; sh.sharedMaterial = Art.Unlit; sh.color = new Color(0, 0, 0, 0.5f); sh.sortingOrder = -28000;
+                // Reuse the second renderer for a light on the unit. A single sort layer
+                // keeps the lights together, below the rescue crew and roadblocks.
+                var light = new GameObject("squad stripe").AddComponent<SpriteRenderer>();
+                light.transform.SetParent(go.transform, false);
+                light.sprite = Art.Streak; light.sharedMaterial = Art.Additive; light.sortingOrder = 790;
+                _shoulderLights[i] = light;
                 go.SetActive(false);
-                _figs.Add(sr); _figShadows.Add(sh); _figPos.Add(new Vector2(0, DefaultSquadY - 12));
+                _figs.Add(sr); _figPos.Add(new Vector2(0, DefaultSquadY - 12));
             }
             _countLbl = new GameObject("count").AddComponent<TextMeshPro>();
             _countLbl.transform.SetParent(_world, false);
@@ -306,7 +319,8 @@ namespace Ashfall
             if (ico.sprite) ico.transform.localScale = Vector3.one * (0.7f / ico.sprite.bounds.size.y);
             ico.transform.localPosition = new Vector3(-0.62f, 0, 0);
             _countLbl.transform.SetParent(_countBadge, false); _countLbl.transform.localPosition = new Vector3(0.3f, -0.04f, 0);
-            _countLbl.fontSize = 7; _countLbl.color = new Color(0.68f, 0.96f, 1f);
+            _countLbl.fontSize = 7; _countLbl.color = new Color(0.8f, 0.97f, 1f);
+            _countPill = pill; _countEdge = edge; _countIcon = ico;
 
             for (int i = 0; i < 360; i++)
             {
@@ -703,6 +717,7 @@ namespace Ashfall
             public SpriteRenderer Barrier, Beacon;
             public TextMeshPro Label;
             public bool Left, Linked, Passed;
+            public float ImpactAge = -1f;
         }
 
         readonly List<Crossing> _crossings = new List<Crossing>(2);
@@ -747,13 +762,29 @@ namespace Ashfall
                 row.Root.position += Vector3.down * travel;
                 if (row.Passed)
                 {
-                    if (row.Root.position.y < DespawnY)
+                    if (row.ImpactAge >= 0f)
+                    {
+                        row.ImpactAge += Time.deltaTime;
+                        float t = Mathf.Clamp01(row.ImpactAge / 0.44f);
+                        float side = row.Left ? 1f : -1f;
+                        row.Barrier.transform.localPosition = new Vector3(side * (CombatTuning.RescueLaneX + 2.4f * t),
+                            -0.34f + 4.4f * t * (1f - t), 0);
+                        row.Barrier.transform.localRotation = Quaternion.Euler(0, 0, -side * 135f * t);
+                        row.Barrier.color = new Color(1f, 1f, 1f, Mathf.Clamp01((1f - t) * 3f));
+                    }
+                    if (row.Root.position.y < DespawnY || row.ImpactAge >= 0.44f)
                     {
                         Destroy(row.Root.gameObject);
                         _crossings.RemoveAt(i--);
                     }
                     continue;
                 }
+                // The barrier slides out of the curb and locks before contact, even
+                // at the forward limit of the player's drag.
+                float extension = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(6.8f, 3.6f, row.Root.position.y));
+                float edge = (row.Left ? 1f : -1f) * (CombatTuning.RescueLaneX + (1f - extension) * 2.3f);
+                row.Barrier.transform.localPosition = new Vector3(edge, -0.34f, 0);
+                row.Beacon.transform.localPosition = new Vector3(edge, 0.12f, 0);
                 float pulse = 0.68f + 0.27f * Mathf.Sin(_time * 10f);
                 row.Beacon.color = new Color(1f, 0.06f, 0.015f, pulse);
                 if (_lastRescued && !row.Linked)
@@ -765,8 +796,8 @@ namespace Ashfall
                 }
                 // Resolve once even if a dropped frame or vertical drag skips over the line.
                 float gap = row.Root.position.y - _squadY;
-                if (gap > 0.55f) continue;
                 int change = CombatTuning.CrossingDelta(_squadX, row.Left, row.Linked);
+                if (!CombatTuning.CrossingReached(gap, CrowdRadius, change)) continue;
                 _lastRescued = change > 0;
                 if (change > 0)
                 {
@@ -789,7 +820,7 @@ namespace Ashfall
                 // Let a bypassed roadblock travel past the convoy instead of popping away.
                 row.Passed = true;
                 row.Beacon.enabled = false;
-                row.Barrier.enabled = change >= 0;
+                if (change < 0) row.ImpactAge = 0f;
                 row.Crew.gameObject.SetActive(false);
             }
         }
@@ -972,7 +1003,7 @@ namespace Ashfall
                 // Keep the centre free for gate rewards when several enemies hit together.
                 float side = _squadX > 0 ? -1f : 1f;
                 var lossAt = SquadPos + new Vector2(side * (CrowdRadius + 0.25f), 0.7f);
-                Fx.I.Number(lossAt, $"-{Mathf.Max(1, Mathf.RoundToInt(_pendingLoss))}", Art.Red, 0.88f);
+                Fx.I.Number(lossAt, $"-{_pendingLoss}", Art.Red, 0.88f);
                 _pendingLoss = 0;
             }
             _surge = Mathf.Max(0f, _surge - dt);
@@ -1151,7 +1182,37 @@ namespace Ashfall
         public Vector2 SquadPos => new Vector2(_squadX, _squadY);
 
         // ---------- Squad visuals ----------
-        // Narrow at the point, staggered through the middle, then a rear guard.
+        // Grow a staggered hexagon in opposing pairs. Each soldier keeps its place
+        // when a new shell fills in, including when the formation loses members.
+        static readonly Vector2[] MarchRanks = BuildMarchRanks();
+
+        static Vector2[] BuildMarchRanks()
+        {
+            var ranks = new Vector2[MaxFigures];
+            int next = 1; // centre
+            void Pair(float x, int row)
+            {
+                if (next < ranks.Length) ranks[next++] = new Vector2(x, row);
+                if (next < ranks.Length) ranks[next++] = new Vector2(-x, -row);
+            }
+            for (int ring = 1; next < ranks.Length; ring++)
+            {
+                float half = ring * 0.5f;
+                for (float x = 1f - half; x < half; x++) Pair(x, ring);
+                for (int row = ring - 1; row > 0; row--)
+                {
+                    float x = ring - row * 0.5f;
+                    Pair(x, row);
+                    Pair(-x, row);
+                }
+                Pair(ring, 0);
+                Pair(half, ring);
+                Pair(-half, ring);
+            }
+            return ranks;
+        }
+
+        // Preserve the original shot origins independently of the displayed ranks.
         static readonly int[] RankWidths = { 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2 };
 
         void ArrangeRanks(int visible)
@@ -1167,88 +1228,193 @@ namespace Ashfall
             float step = Mathf.Min(0.62f, 3.6f / Mathf.Max(1, row - 1));
             for (int i = 0; i < visible; i++)
                 _slots[i].y = (_slots[i].y + (row - 1) * 0.5f) * step - Mathf.Abs(_slots[i].x) * 0.09f;
+            _rankExtent = Vector2.zero;
+            for (int i = 0; i < visible; i++)
+            {
+                var rank = MarchRanks[i];
+                _rankExtent.x = Mathf.Max(_rankExtent.x, Mathf.Abs(rank.x));
+                _rankExtent.y = Mathf.Max(_rankExtent.y, Mathf.Abs(rank.y));
+            }
+        }
+
+        static readonly Color MarchBlue = new Color(0.06f, 0.74f, 1f, 0.42f);
+        static readonly Color JoinGreen = new Color(0.22f, 1f, 0.36f, 0.8f);
+        static readonly Color LossRed = new Color(1f, 0.08f, 0.025f, 0.87f);
+
+        // Show the real headcount, including reserves above the renderer cap.
+        // Coalesce hits within the damage-number window without cancelling a pickup.
+        float UpdateHeadcount(float dt)
+        {
+            const float hold = 0.92f;
+            int shown = Mathf.CeilToInt(Mathf.Max(0f, _soldiers));
+            bool hadChange = _countPulse > 0f;
+            _countPulse = Mathf.Max(0f, _countPulse - dt);
+            if (_lastShownSoldiers >= 0 && shown != _lastShownSoldiers)
+            {
+                int delta = shown - _lastShownSoldiers;
+                bool combine = _countPulse > hold - 0.22f && (_countChange > 0) == (delta > 0);
+                _countChange = combine ? _countChange + delta : delta;
+                _countPulse = hold;
+            }
+
+            bool changing = _countPulse > 0f;
+            if (shown != _lastShownSoldiers || changing != hadChange)
+            {
+                _lastShownSoldiers = shown;
+                _countIcon.enabled = !changing;
+                _countPill.size = _countEdge.size = new Vector2(changing ? 3.65f : 2.3f, 0.94f);
+                _countLbl.transform.localPosition = new Vector3(changing ? 0f : 0.3f, -0.04f, 0);
+                _countEdge.color = !changing ? new Color(0.18f, 0.9f, 1f, 0.94f)
+                    : _countChange > 0 ? RescueColor : new Color(1f, 0.34f, 0.24f);
+                if (!changing) _countLbl.SetText("{0}", shown);
+                else if (_countChange > 0) _countLbl.SetText("{0}  <color=#6FFF9F>+{1}</color>", (float)shown, _countChange);
+                else _countLbl.SetText("{0}  <color=#FF755C>-{1}</color>", (float)shown, -_countChange);
+            }
+            float beat = Mathf.SmoothStep(0f, 1f, (_countPulse - 0.35f) / 0.57f);
+            _countBadge.localScale = Vector3.one * (1f + beat * 0.14f);
+            return _countChange < 0 ? -beat : beat;
+        }
+
+        // Recycle the original renderer after a short fall. A replacement can claim
+        // this same slot immediately, even while its previous occupant is fading.
+        void DropFigure(int i, bool lost, float dt)
+        {
+            ref MarchPose pose = ref _marchPoses[i];
+            if (lost)
+            {
+                pose.Leaving = 0.4f;
+                Fx.I.Blood(pose.Feet + Vector2.up * 0.5f, 6, new Color(0.55f, 0.04f, 0.03f));
+                Fx.I.Decal(pose.Feet, new Color(0.35f, 0.02f, 0.02f, 0.6f), 0.6f);
+            }
+            if (pose.Leaving <= 0f) return;
+            var sr = _figs[i];
+            pose.Leaving = Mathf.Max(0f, pose.Leaving - dt);
+            if (pose.Leaving <= 0f) { sr.gameObject.SetActive(false); return; }
+            float t = 1f - pose.Leaving / 0.4f;
+            float side = MarchRanks[i].x == 0f ? (i % 2 == 0 ? 1f : -1f) : Mathf.Sign(MarchRanks[i].x);
+            var pos = pose.Feet + new Vector2(side * t * (2f - t) * 0.85f, t * (0.55f - 1.85f * t));
+            sr.transform.SetPositionAndRotation(pos, Quaternion.Euler(0, 0, -side * t * 84f));
+            float fade = Mathf.Clamp01((1f - t) * 2f);
+            sr.sortingOrder = 780;
+            sr.color = new Color(1f, 0.34f, 0.24f, fade);
+            Color signal = LossRed;
+            signal.a *= fade;
+            _shoulderLights[i].color = signal;
         }
 
         void UpdateFigures(float dt)
         {
             int visible = Mathf.Clamp(Mathf.CeilToInt(_soldiers), 0, MaxFigures);
-            bool initial = _slotCount < 0;
+            int previous = _slotCount;
+            bool initial = previous < 0;
             if (visible != _slotCount) ArrangeRanks(visible);
             float curb = Mathf.Abs(_squadX) / (RoadHalf - 0.6f);
             // A gate payoff spreads the new ranks out before they settle back into formation.
             float width = (1f - 0.22f * curb) * (1f + 0.22f * _surge);
             float center = _squadX * (1f - 0.12f * curb);
-            float diameter = Mathf.Clamp(CrowdRadius * 2.55f, 2.1f, 7.15f);
-            // Exaggerate the lean visually, leaving shot origins and gate checks alone.
+            float beat = UpdateHeadcount(dt);
+            var cam = GameBoot.I.Cam;
+            float halfView = cam.orthographicSize * cam.aspect;
+            float dock = Mathf.InverseLerp(-4.9f, MinSquadY, _squadY);
+            var pitch = new Vector2(0.76f * (1f - 0.17f * curb) * (1f + 0.1f * _surge + 0.13f * beat),
+                Mathf.Lerp(0.54f, 0.415f, dock) * (1f + 0.105f * beat));
+            var span = Vector2.Scale(_rankExtent, pitch);
+            float room = Mathf.Max(0f, halfView - span.x - 0.48f);
+            var origin = new Vector2(Mathf.Clamp(center, -room, room), _squadY + dock * _rankExtent.y * 0.27f);
+
+            // Keep the readout inboard of the airstrike button on the lower right.
+            float badgeY = Mathf.Max(-7.5f, origin.y - span.y - 0.82f);
+            float strikeTop = -cam.orthographicSize + halfView * 1.06f;
+            float clearance = halfView * 0.45f * Mathf.InverseLerp(strikeTop + 0.8f, strikeTop, badgeY);
+            float badgeHalf = _countPulse > 0f ? 2.14f : 1.2f;
+            float badgeX = Mathf.Clamp(origin.x, badgeHalf - halfView, halfView - clearance - badgeHalf);
+            _countBadge.position = new Vector3(badgeX, badgeY, 0f);
+
+            float diameter = Mathf.Max(2.1f, (span.x + 0.62f) * 2.52f);
+            float haloHeight = Mathf.Max(1.5f, (span.y + 0.44f) * 2.5f);
             float lean = Mathf.Clamp(_bank * 2.2f, -1f, 1f);
             float turn = Mathf.Abs(lean), side = Mathf.Sign(lean);
-            _squadHalo.SetPositionAndRotation(new Vector3(center, _squadY - 0.08f, 0), Quaternion.Euler(0, 0, -lean * 12f));
-            _squadHalo.localScale = new Vector3(diameter * width, diameter * 0.72f, 1f);
+            _squadRim.enabled = visible > 0 || beat < 0f;
+            _squadRim.color = Color.Lerp(new Color(0.04f, 0.66f, 1f, 0.16f),
+                beat < 0f ? new Color(1f, 0.06f, 0.02f, 0.49f) : new Color(0.1f, 1f, 0.45f, 0.36f), Mathf.Abs(beat));
+            _squadRim.transform.SetPositionAndRotation(new Vector3(origin.x, origin.y + 0.12f, 0), Quaternion.Euler(0, 0, -lean * 9f));
+            _squadRim.transform.localScale = new Vector3(diameter, haloHeight, 1f);
             for (int i = 0; i < _turnTrails.Length; i++)
             {
                 var trail = _turnTrails[i];
                 trail.enabled = turn > 0.08f && visible > 0 && !_over;
                 if (!trail.enabled) continue;
-                float reach = diameter * width * (0.41f - i * 0.06f) + turn * 0.55f;
-                trail.transform.SetPositionAndRotation(new Vector3(center - side * reach, _squadY - diameter * 0.1f - i * 0.38f, 0),
+                float reach = diameter * (0.41f - i * 0.06f) + turn * 0.55f;
+                trail.transform.SetPositionAndRotation(new Vector3(origin.x - side * reach, origin.y - diameter * 0.1f - i * 0.38f, 0),
                     Quaternion.Euler(0, 0, side * 18f));
                 trail.transform.localScale = new Vector3(turn * (2.35f - i * 0.6f), 0.12f, 1f);
                 trail.color = new Color(0.2f, 0.9f, 1f, turn * 0.85f);
             }
             float stride = Time.time * 10f;
-            float angle = -lean * 17f;
+            float angle = -lean * 12f;
             float frontFollow = 1f - Mathf.Exp(-dt * 31f);
             float rearFollow = 1f - Mathf.Exp(-dt * 8.5f);
+            Color cloth = _shieldT > 0 ? new Color(0.7f, 0.85f, 1f) : _warcryT > 0 ? new Color(1f, 0.85f, 0.7f) : Color.white;
             for (int i = 0; i < MaxFigures; i++)
             {
-                var sr = _figs[i];
                 if (i >= visible)
                 {
-                    if (sr.gameObject.activeSelf)
-                    {
-                        sr.gameObject.SetActive(false);
-                        Fx.I.Blood(_figPos[i] + Vector2.up * 0.5f, 6, new Color(0.55f, 0.04f, 0.03f));
-                        Fx.I.Decal(_figPos[i], new Color(0.35f, 0.02f, 0.02f, 0.6f), 0.6f);
-                    }
+                    DropFigure(i, i < previous, dt);
                     continue;
                 }
+                var sr = _figs[i];
                 Vector2 slot = _slots[i];
                 float depth = Mathf.Clamp01(0.5f - slot.y * 0.3f);
                 var target = new Vector2(center + slot.x * width - _bank * depth * 0.49f, _squadY + slot.y);
-                if (!sr.gameObject.activeSelf)
+                if (i >= previous)
                 {
                     sr.gameObject.SetActive(true);
                     float share = (i * 7 % 20) / 20f;
                     bool rig = share < _marchStats.HeavyShare * 0.45f;
                     bool brawler = !rig && share < _marchStats.HeavyShare * 0.45f + _marchStats.MeleeShare;
                     sr.sprite = rig ? _sprRig : (brawler ? _sprBrawl : _sprMarks);
-                    float height = rig ? 1.46f : brawler ? 1.13f : 1.31f;
-                    sr.transform.localScale = Vector3.one * (height / sr.sprite.bounds.size.y);
+                    float height = rig ? 1.07f : brawler ? 0.9f : 1.17f;
+                    Vector3 size = sr.sprite.bounds.size;
+                    sr.transform.localScale = Vector3.one * (height / size.y);
                     sr.flipX = i % 2 == 0 && !rig;
-                    float sw = sr.sprite.bounds.size.x * 1.12f;
-                    _figShadows[i].transform.localScale = new Vector3(sw, sw * 0.45f, 1);
-                    // Reinforcements fan out from behind the formation instead of popping into place.
+                    var stripe = _shoulderLights[i].transform;
+                    float shoulder = rig ? 0.61f : brawler ? 0.8f : 0.65f;
+                    float dx = brawler ? (sr.flipX ? 0.07f : -0.07f) : 0f;
+                    stripe.localPosition = new Vector3(dx * size.y, shoulder * size.y, 0f);
+                    stripe.localScale = new Vector3(size.x * 0.88f, size.y * 0.22f, 1f);
+                    _marchPoses[i].Leaving = 0f;
+                    _marchPoses[i].Joining = initial ? 0f : 0.74f + ((i - previous) / 2 % 4) * 0.045f;
                     _figPos[i] = initial ? target : new Vector2(center + slot.x * 0.16f, _squadY - 1.7f);
                 }
                 var cur = Vector2.Lerp(_figPos[i], target, Mathf.Lerp(frontFollow, rearFollow, depth));
                 _figPos[i] = cur;
+                // Keep the old aim coordinates above. Only the rendered ranks fan out.
+                ref MarchPose pose = ref _marchPoses[i];
+                var rank = MarchRanks[i];
+                var offset = Vector2.Scale(rank, pitch);
+                float back = Mathf.Clamp01(0.5f - rank.y * 0.125f);
+                offset.x -= _bank * back * 0.36f;
+                offset.y -= Mathf.Abs(offset.x) * 0.075f;
+                var goal = origin + offset;
+                pose.Feet = i >= previous ? goal : Vector2.Lerp(pose.Feet, goal, Mathf.Lerp(frontFollow, rearFollow, back));
+
+                Vector2 draw = pose.Feet;
+                float join = 0f;
+                if (pose.Joining > 0f)
+                {
+                    pose.Joining = Mathf.Max(0f, pose.Joining - dt);
+                    join = Mathf.Clamp01(pose.Joining * 2.35f);
+                    float enter = Mathf.SmoothStep(0f, 1f, (pose.Joining - 0.31f) / 0.43f);
+                    draw.x -= offset.x * enter * 0.48f;
+                    draw.y -= enter * 1.25f;
+                }
                 float step = sr.sprite == _sprRig ? 0f : Mathf.Sin(stride + i * 2.4f);
-                var t = sr.transform;
-                t.SetPositionAndRotation(new Vector3(cur.x, cur.y + Mathf.Abs(step) * 0.085f, 0),
+                sr.transform.SetPositionAndRotation(new Vector3(draw.x, draw.y + Mathf.Abs(step) * 0.067f, 0),
                     Quaternion.Euler(0f, 0f, angle + step * 2.8f));
-                sr.sortingOrder = Mathf.RoundToInt(-cur.y * 100);
-                sr.color = _shieldT > 0 ? new Color(0.7f, 0.85f, 1f) : _warcryT > 0 ? new Color(1f, 0.85f, 0.7f) : new Color(0.83f, 0.98f, 1f);
+                sr.sortingOrder = Mathf.RoundToInt(-draw.y * 100);
+                sr.color = Color.Lerp(cloth, new Color(0.73f, 1f, 0.74f), join);
+                _shoulderLights[i].color = Color.Lerp(MarchBlue, JoinGreen, join);
             }
-            _countBadge.position = new Vector3(center, Mathf.Max(-7.55f, _squadY - CrowdRadius * 0.62f - 0.8f), 0);
-            int shownSoldiers = Mathf.CeilToInt(Mathf.Max(0, _soldiers));
-            if (shownSoldiers != _lastShownSoldiers)
-            {
-                if (_lastShownSoldiers >= 0 && shownSoldiers > _lastShownSoldiers) _countPulse = 1f;
-                _lastShownSoldiers = shownSoldiers;
-                _countLbl.SetText("{0}", shownSoldiers);
-            }
-            _countPulse = Mathf.Max(0f, _countPulse - dt * 3.2f);
-            _countBadge.localScale = Vector3.one * (1f + _countPulse * 0.28f);
             if (_shieldT > 0 && Random.value < 0.3f) Fx.I.Ring(SquadPos + Vector2.up * 0.4f, new Color(0.4f, 0.7f, 1f), CrowdRadius * 2, CrowdRadius * 2.4f, 0.3f);
         }
 
@@ -1800,9 +1966,11 @@ namespace Ashfall
         {
             if (_shieldT > 0) { Fx.I.Ring(at, new Color(0.4f, 0.7f, 1f), 0.4f, 1.6f, 0.3f); return; }
             n *= 1 - _armor;
+            int before = Mathf.CeilToInt(_soldiers);
             _soldiers = Mathf.Max(0f, _soldiers - n);
             if (_pendingLoss <= 0) _lossWindow = 0.22f;
-            _pendingLoss += n;
+            // Match the badge when armor absorbs a fractional hit.
+            _pendingLoss += before - Mathf.CeilToInt(_soldiers);
             Sfx.I.Play("hit", 0.5f, 0.2f, 0.04f);
         }
 
