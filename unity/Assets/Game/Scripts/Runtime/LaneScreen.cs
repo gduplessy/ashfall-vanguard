@@ -76,11 +76,11 @@ namespace Ashfall
         {
             public string Kind; public Transform T; public SpriteRenderer Sr, Shadow, Aura; public Vector2 Pos;
             public float Hp, MaxHp, Walk, Weight, Radius, Height, Phase, Flash, SpitT;
-            public bool Boss, Elite, LeapStarted, Dying; public float BossState, DeathT, DeathDir; public Color BaseTint = Color.white;
+            public bool Boss, Elite, LeapStarted, Dying, Swarm; public float BossState, DeathT, DeathDir, BaseScale = 1f; public Color BaseTint = Color.white;
             public void ResetForPool()
             {
-                Kind = null; Hp = MaxHp = Walk = Weight = Radius = Height = Phase = Flash = SpitT = BossState = DeathT = DeathDir = 0f;
-                Boss = Elite = LeapStarted = Dying = false; BaseTint = Color.white; Pos = Vector2.zero;
+                Kind = null; Hp = MaxHp = Walk = Weight = Radius = Height = Phase = Flash = SpitT = BossState = DeathT = DeathDir = 0f; BaseScale = 1f;
+                Boss = Elite = LeapStarted = Dying = Swarm = false; BaseTint = Color.white; Pos = Vector2.zero;
                 if (T != null) { T.rotation = Quaternion.identity; T.localScale = Vector3.one; }
                 if (Sr != null) { Sr.enabled = false; Sr.color = Color.white; Sr.flipX = false; }
                 if (Shadow != null) Shadow.enabled = false;
@@ -114,8 +114,18 @@ namespace Ashfall
         LevelDef _level;
         List<SquadSetup> _march;
         Transform _world;
-        SpriteRenderer _bgA, _bgB;
-        float _bgH;
+        SpriteRenderer[] _bgTiles;
+        float _bgH, _bgWrapY;
+        readonly List<SpriteRenderer> _figRims = new List<SpriteRenderer>();
+        float _hordeAcc;
+
+        // Horde stream: keeps a bounded, readable crowd of weak shamblers walking down the road between
+        // scripted waves so the squad never fires into an empty highway.
+        const int HordeLiveCap = 34;      // non-boss live zombies the stream tops up to (hard ceiling for stream spawns)
+        const float SwarmHpMult = 0.3f;   // fodder dies in a few rounds
+        const float SwarmContactLoss = 0.08f; // fractional soldiers lost when fodder reaches the squad (no number spam)
+        static readonly Color AllyTint = new Color(0.84f, 0.93f, 1f);
+        static readonly Color AllyRim = new Color(0.3f, 0.72f, 1f, 0.28f);
         int _script_i;
         float _dist, _length, _time;
         float _squadX, _squadY = DefaultSquadY;
@@ -191,6 +201,7 @@ namespace Ashfall
                 _nextEndlessBossT = 60f;
             }
             else BuildScript();
+            SeedHorde();
             BuildHud();
             StartCoroutine(Intro());
         }
@@ -221,15 +232,33 @@ namespace Ashfall
             float h = cam.orthographicSize * 2, w = h * cam.aspect;
             var spr = Art.StageMap(_level.Background);
             float scale = (w * 1.12f) / spr.bounds.size.x;
-            _bgH = spr.bounds.size.y * scale;
-            _bgA = MakeBg(spr, scale); _bgB = MakeBg(spr, scale); // maps are pre-processed to tile seamlessly
-            _bgA.transform.position = new Vector3(0, 0, 0);
-            _bgB.transform.position = new Vector3(0, _bgH, 0);
+            _bgH = Mathf.Max(1f, spr.bounds.size.y * scale);
+            // Enough seamless tiles to always cover the full screen (incl. the band behind the top HUD) plus shake margin.
+            float halfH = cam.orthographicSize;
+            int tiles = Mathf.CeilToInt((2f * halfH + 1f) / _bgH) + 1;
+            _bgWrapY = -halfH - _bgH * 0.5f - 0.5f;
+            _bgTiles = new SpriteRenderer[tiles];
+            for (int t = 0; t < tiles; t++)
+            {
+                _bgTiles[t] = MakeBg(spr, scale); // maps are pre-processed to tile seamlessly
+                _bgTiles[t].transform.position = new Vector3(0, (t - 1) * _bgH, 0);
+            }
+            ScrollBg(0f);
 
+            // Atmospheric fade behind the top HUD: the road dissolves into haze instead of ending in a hard edge.
+            var haze = new GameObject("topHaze").AddComponent<SpriteRenderer>();
+            haze.transform.SetParent(_world, false);
+            haze.sprite = Art.Gradient; haze.sharedMaterial = Art.Unlit; haze.sortingOrder = -31900;
+            haze.color = new Color(0.03f, 0.04f, 0.06f, 0.78f);
+            float hazeH = 6.5f;
+            haze.transform.localScale = new Vector3(w * 1.3f / Mathf.Max(0.01f, Art.Gradient.bounds.size.x), hazeH / Mathf.Max(0.01f, Art.Gradient.bounds.size.y), 1f);
+            haze.transform.position = new Vector3(0f, halfH + 0.6f - hazeH * 0.5f, 0f);
+
+            // Cool key light under the squad so allies read blue-steel against the warm, acid-lit horde.
             var key = new GameObject("squadGlow").AddComponent<SpriteRenderer>();
             key.transform.SetParent(_world, false);
             key.sprite = Art.Glow; key.sharedMaterial = Art.Additive; key.sortingOrder = -31500;
-            key.color = new Color(1f, 0.7f, 0.4f) * 0.18f; key.transform.localScale = Vector3.one * 9f;
+            key.color = new Color(0.32f, 0.62f, 1f) * 0.26f; key.transform.localScale = Vector3.one * 8f;
             key.gameObject.AddComponent<FollowSquad>().Screen = this;
 
             for (int i = 0; i < MaxFigures; i++)
@@ -237,9 +266,12 @@ namespace Ashfall
                 var go = new GameObject("soldier"); go.transform.SetParent(_world, false);
                 var sr = go.AddComponent<SpriteRenderer>(); sr.sharedMaterial = Art.Lit;
                 var sh = new GameObject("sh").AddComponent<SpriteRenderer>(); sh.transform.SetParent(go.transform, false);
-                sh.sprite = Art.Shadow; sh.sharedMaterial = Art.Unlit; sh.color = new Color(0, 0, 0, 0.5f); sh.sortingOrder = -28000;
+                sh.sprite = Art.Shadow; sh.sharedMaterial = Art.Unlit; sh.color = new Color(0, 0, 0, 0.62f); sh.sortingOrder = -28000;
+                // Fake cool rim light: soft additive halo just behind each ally so the squad edge reads blue, not orange.
+                var rim = new GameObject("rim").AddComponent<SpriteRenderer>(); rim.transform.SetParent(go.transform, false);
+                rim.sprite = Art.Glow; rim.sharedMaterial = Art.Additive; rim.color = AllyRim;
                 go.SetActive(false);
-                _figs.Add(sr); _figShadows.Add(sh); _figPos.Add(new Vector2(0, DefaultSquadY - 12));
+                _figs.Add(sr); _figShadows.Add(sh); _figRims.Add(rim); _figPos.Add(new Vector2(0, DefaultSquadY - 12));
             }
             _countLbl = new GameObject("count").AddComponent<TextMeshPro>();
             _countLbl.transform.SetParent(_world, false);
@@ -264,7 +296,7 @@ namespace Ashfall
             for (int i = 0; i < 360; i++)
             {
                 var go = new GameObject("b"); go.transform.SetParent(_world, false);
-                var sr = go.AddComponent<SpriteRenderer>(); sr.sprite = Art.Streak; sr.sharedMaterial = Art.AdditiveHot; sr.sortingOrder = 31000;
+                var sr = go.AddComponent<SpriteRenderer>(); sr.sprite = Art.Streak; sr.sharedMaterial = Art.Additive; sr.sortingOrder = 31000;
                 go.SetActive(false);
                 _bullets.Add(new Bullet { T = go.transform, Sr = sr });
             }
@@ -383,6 +415,61 @@ namespace Ashfall
             _barrels.Add(b);
         }
 
+        // ---------- Horde stream ----------
+
+        /// <summary>Opening horde: a visible crowd already shambling down the upper/middle road when the banner drops.</summary>
+        void SeedHorde()
+        {
+            int packs = 3;
+            for (int pk = 0; pk < packs; pk++)
+            {
+                float cx = Mathf.Lerp(-RoadHalf + 1.3f, RoadHalf - 1.3f, (pk + R(-0.15f, 0.15f) + 0.5f) / packs);
+                float cy = 3.8f + pk % 2 * 2.2f + R(0f, 2.4f);
+                SpawnSwarmPack(new Vector2(cx, cy), RI(5, 8));
+            }
+        }
+
+        /// <summary>Tops the road up with fodder packs whenever the live crowd thins out, scaled to squad firepower and hard-capped.</summary>
+        void UpdateHordeStream(float dt)
+        {
+            int live = 0;
+            for (int i = 0; i < _zombies.Count; i++) if (!_zombies[i].Boss && _zombies[i].Hp > 0) live++;
+            bool bossUp = _bossSpawned && _boss != null && _boss.Hp > 0;
+            int cap = bossUp ? HordeLiveCap / 2 : HordeLiveCap;
+            if (live >= cap) { _hordeAcc = 0f; return; }
+            var w = Weapons[_weapon];
+            float squadDps = Mathf.Max(1f, _soldiers) * w.Dps * _damage * _baseDmg * _fireRate;
+            float hpEach = Mathf.Max(1f, 26f * SwarmHpMult * HpMult);
+            // Feed ~40% of the squad's output into the stream so there's always something to shoot, never a wall.
+            float perSec = Mathf.Clamp(squadDps * 0.4f / hpEach, 2.2f, 7f);
+            if (bossUp) perSec *= 0.5f;
+            _hordeAcc = Mathf.Min(_hordeAcc + perSec * dt, 10f);
+            if (_hordeAcc < 4f) return;
+            int pack = Mathf.Min(Mathf.FloorToInt(_hordeAcc), Mathf.Min(RI(4, 8), cap - live));
+            if (pack <= 0) return;
+            _hordeAcc -= pack;
+            SpawnSwarmPack(new Vector2(R(-RoadHalf + 1.1f, RoadHalf - 1.1f), 12.6f + R(0f, 1.6f)), pack);
+        }
+
+        void SpawnSwarmPack(Vector2 c, int count)
+        {
+            for (int k = 0; k < count; k++)
+            {
+                // Sunflower packing: dense clump, no exact overlaps.
+                float rr = 0.34f * Mathf.Sqrt(k + 0.5f), a = k * 2.39996f + R(-0.3f, 0.3f);
+                var pos = new Vector2(Mathf.Clamp(c.x + Mathf.Cos(a) * rr * 1.3f, -RoadHalf + 0.35f, RoadHalf - 0.35f), c.y + Mathf.Sin(a) * rr * 0.9f);
+                var z = SpawnZombie(_rng.NextDouble() < 0.15 ? "runner" : "shambler", pos);
+                z.Swarm = true;
+                z.MaxHp = z.Hp = z.MaxHp * SwarmHpMult;
+                z.Weight = 0f;
+                if (z.Kind != "runner") z.Walk = R(0.35f, 0.95f);
+                z.Height *= 0.88f; z.Radius *= 0.9f;
+                z.BaseScale *= 0.88f;
+                z.T.localScale = Vector3.one * z.BaseScale;
+                z.Sr.sortingOrder = Mathf.RoundToInt(-pos.y * 100);
+            }
+        }
+
         void ReturnZombie(Zombie z)
         {
             if (z == null || z.T == null) return;
@@ -410,7 +497,7 @@ namespace Ashfall
                 sh.sprite = Art.Shadow; sh.sharedMaterial = Art.Unlit; sh.color = new Color(0, 0, 0, 0.5f); sh.sortingOrder = -28000;
                 z.Shadow = sh;
             }
-            z.Kind = kind; z.Phase = R(0, 10); z.Elite = elite; z.Boss = false; z.LeapStarted = false; z.Dying = false; z.Flash = 0f; z.BossState = 0f; z.DeathT = 0f;
+            z.Kind = kind; z.Phase = R(0, 10); z.Elite = elite; z.Boss = false; z.Swarm = false; z.LeapStarted = false; z.Dying = false; z.Flash = 0f; z.BossState = 0f; z.DeathT = 0f;
             z.Sr.sprite = Art.ZombieSprite(kind, out z.BaseTint);
             if (elite) z.BaseTint = Color.Lerp(z.BaseTint, new Color(1f, 0.65f, 0.25f), 0.55f);
             z.Sr.color = z.BaseTint;
@@ -432,6 +519,7 @@ namespace Ashfall
             z.Walk = walk; z.Weight = weight; z.Radius = radius; z.Height = hgt;
             z.SpitT = kind == "howler" ? 3.5f : R(1.0f, 2.5f);
             float sc = hgt / z.Sr.sprite.bounds.size.y;
+            z.BaseScale = sc;
             z.T.localScale = Vector3.one * sc;
             float sw = z.Sr.sprite.bounds.size.x * 0.7f; z.Shadow.transform.localScale = new Vector3(sw, sw * 0.3f, 1);
             if (elite)
@@ -602,7 +690,8 @@ namespace Ashfall
             z.Boss = true;
             z.MaxHp = z.Hp = CombatTuning.LaneAlphaHp(_level.Level) * (_endless ? (HpMult / Mathf.Max(0.01f, Campaign.EnemyHpScale(_level.Level))) : 1f);
             z.Walk = 0.9f; z.Weight = 0; z.Radius = 1.6f; z.Height = 5f;
-            z.T.localScale = Vector3.one * (5f / z.Sr.sprite.bounds.size.y);
+            z.BaseScale = 5f / z.Sr.sprite.bounds.size.y;
+            z.T.localScale = Vector3.one * z.BaseScale;
             z.Sr.flipX = false;
             _boss = z;
             _bossPanel.gameObject.SetActive(true);
@@ -639,6 +728,7 @@ namespace Ashfall
             ScrollBg(scroll * dt);
             if (_endless) UpdateEndlessDirector();
             else while (_script_i < _script.Count && _dist >= _script[_script_i].at) { _script[_script_i].spawn(); _script_i++; }
+            UpdateHordeStream(dt);
 
             _warcryT -= dt; _shieldT -= dt; _firewallT -= dt; _frenzyT -= dt; _empStunT -= dt;
             Fire(dt);
@@ -670,8 +760,7 @@ namespace Ashfall
             {
                 _endlessBiome = biome;
                 var tc = EndlessBiomeTints[biome];
-                if (_bgA) _bgA.color = tc;
-                if (_bgB) _bgB.color = tc;
+                if (_bgTiles != null) for (int t = 0; t < _bgTiles.Length; t++) if (_bgTiles[t]) _bgTiles[t].color = tc;
             }
             if (!_bossSpawned && _time >= _nextEndlessBossT)
             {
@@ -774,15 +863,17 @@ namespace Ashfall
 
         void ScrollBg(float dy)
         {
-            ScrollOne(_bgA, dy);
-            ScrollOne(_bgB, dy);
+            if (_bgTiles == null) return;
+            for (int t = 0; t < _bgTiles.Length; t++) ScrollOne(_bgTiles[t], dy);
         }
 
         void ScrollOne(SpriteRenderer bg, float dy)
         {
+            if (bg == null) return;
             var p = bg.transform.position;
             p.y -= dy;
-            if (p.y < -_bgH) p.y += _bgH * 2f;
+            // Recycle a tile once it is fully below the screen: it jumps above the top-most tile.
+            while (p.y < _bgWrapY) p.y += _bgH * _bgTiles.Length;
             bg.transform.position = p;
         }
 
@@ -812,6 +903,9 @@ namespace Ashfall
                         sr.flipX = i % 2 == 0 && !rig;
                         var sh = _figShadows[i].transform;
                         float sw = sr.sprite.bounds.size.x * 0.7f; sh.localScale = new Vector3(sw, sw * 0.3f, 1);
+                        var rimT = _figRims[i].transform; var sb = sr.sprite.bounds;
+                        rimT.localPosition = sb.center;
+                        rimT.localScale = new Vector3(sb.size.x * (rig ? 1.12f : 1.3f), sb.size.y * (rig ? 1.08f : 1.22f), 1f);
                         _figPos[i] = new Vector2(_squadX + Random.Range(-0.5f, 0.5f), _squadY - 3f);
                     }
                     else
@@ -829,7 +923,8 @@ namespace Ashfall
                 float bob = Mathf.Abs(Mathf.Sin(Time.time * 9f + i)) * 0.06f;
                 sr.transform.position = new Vector3(cur.x, cur.y + bob, 0);
                 sr.sortingOrder = Mathf.RoundToInt(-cur.y * 100);
-                sr.color = _shieldT > 0 ? new Color(0.7f, 0.85f, 1f) : _warcryT > 0 ? new Color(1f, 0.85f, 0.7f) : Color.white;
+                _figRims[i].sortingOrder = sr.sortingOrder - 1;
+                sr.color = _shieldT > 0 ? new Color(0.7f, 0.85f, 1f) : _warcryT > 0 ? new Color(1f, 0.85f, 0.7f) : AllyTint;
             }
             _countBadge.position = new Vector3(_squadX, _squadY - CrowdRadius * 0.62f - 0.8f, 0);
             int shownSoldiers = Mathf.CeilToInt(Mathf.Max(0, _soldiers));
@@ -972,13 +1067,15 @@ namespace Ashfall
                 b.Vel = dir * w.Speed;
                 b.Dmg = dmg; b.Life = (dist + 1.2f) / w.Speed; b.Pierce = w.Pierce; b.Splash = w.Splash; b.Knockback = w.Knockback;
                 if (w.Pierce > 0) b.Hit.Clear();
-                b.Sr.color = w.Col;
                 bool rocket = w.Splash > 0;
                 bool rail = w.Mode == WeaponMode.Rail;
+                // Thin, warm tracers (plain additive, no HDR hot boost) so individual rounds and squad silhouettes stay distinct.
+                b.Sr.sharedMaterial = rocket || rail ? Art.AdditiveHot : Art.Additive;
+                b.Sr.color = rocket || rail ? w.Col * 0.8f : new Color(w.Col.r, w.Col.g * 0.92f, w.Col.b * 0.8f, 0.6f);
                 b.Sr.sprite = rocket ? Art.Glow : Art.Streak;
-                b.T.localScale = rocket ? new Vector3(0.45f, 0.45f, 1) : rail ? new Vector3(1.5f, 0.24f, 1) : new Vector3(0.5f + w.Speed * 0.012f, 0.16f, 1);
+                b.T.localScale = rocket ? new Vector3(0.4f, 0.4f, 1) : rail ? new Vector3(1.5f, 0.14f, 1) : new Vector3(0.62f + w.Speed * 0.012f, 0.075f, 1);
                 b.T.rotation = Quaternion.Euler(0, 0, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg);
-                if (r < 6) Fx.I.MuzzleFlash(from, dir);
+                if (r < 3) Fx.I.MuzzleFlash(from, dir);
             }
             string sfxKey = w.Mode == WeaponMode.Shotgun ? "shotgun" : w.Mode == WeaponMode.Rail ? "laser" : w.Splash > 0 ? "boom" : w.Tier >= 3 ? "mg" : "shot";
             Sfx.I.Play(sfxKey, w.Splash > 0 ? 0.3f : 0.4f, 0.12f, 0.03f);
@@ -1052,7 +1149,9 @@ namespace Ashfall
                 Vector2 p = (Vector2)z.T.position + new Vector2(0, z.Height * 0.45f);
                 if (p.y > top || p.y < _squadY - 1.0f) continue;
                 float dx = Mathf.Abs(p.x - _squadX), dy = Mathf.Max(0f, p.y - _squadY);
-                float score = dy + dx * 2.2f - (dy < 5 ? 4 : 0) - (z.Boss ? 2 : 0) - (z.Kind == "brute" ? 1 : 0);
+                float score = z.Swarm
+                    ? dy + dx * 2.2f - (dy < 2.5f ? 4 : 0) + 1.5f // fodder never steals focus from crates/gates unless it is on top of us
+                    : dy + dx * 2.2f - (dy < 5 ? 4 : 0) - (z.Boss ? 2 : 0) - (z.Kind == "brute" ? 1 : 0);
                 if (score < best) { best = score; pick = p; }
             }
             foreach (var b in _barrels)
@@ -1245,11 +1344,11 @@ namespace Ashfall
             _kills++;
             if (!z.Boss) _killsByKind[z.Kind] = (_killsByKind.TryGetValue(z.Kind, out int kc) ? kc : 0) + 1;
             float mult = _combo != null ? _combo.Kill() : 1f;
-            _ultBar?.AddEnergy((z.Boss ? 0 : z.Kind == "brute" || z.Elite ? 6 : 1.6f) * mult);
-            if (!_striking && _strike != null) _strike.AddKill((z.Boss ? 0 : z.Kind == "brute" || z.Elite ? 5f : 1.2f) * mult);
+            _ultBar?.AddEnergy((z.Boss ? 0 : z.Kind == "brute" || z.Elite ? 6 : z.Swarm ? 0.6f : 1.6f) * mult);
+            if (!_striking && _strike != null) _strike.AddKill((z.Boss ? 0 : z.Kind == "brute" || z.Elite ? 5f : z.Swarm ? 0.45f : 1.2f) * mult);
             Vector2 pos = z.T.position;
             var col = new Color(0.35f, 0.45f, 0.15f);
-            Fx.I.Blood(pos + Vector2.up * z.Height * 0.4f, z.Kind == "brute" || z.Elite ? 18 : 8, col);
+            Fx.I.Blood(pos + Vector2.up * z.Height * 0.4f, z.Kind == "brute" || z.Elite ? 18 : z.Swarm ? 5 : 8, col);
             Fx.I.Decal(pos, new Color(0.2f, 0.28f, 0.08f, 0.6f), z.Kind == "brute" || z.Elite ? 1.4f : 0.7f);
             if (z.Kind == "brute") { Fx.I.Ring(pos, new Color(1, 0.8f, 0.6f), 0.4f, 2.5f, 0.3f); CameraRig.I.Shake(0.1f); }
             if (z.Kind == "bloater")
@@ -1437,6 +1536,9 @@ namespace Ashfall
                 z.Sr.color = Color.Lerp(z.BaseTint, new Color(1f, 0.4f, 0.4f), z.Flash);
                 float bob = Mathf.Sin(Time.time * 6f + z.Phase) * 0.04f;
                 z.T.position = new Vector3(p.x, p.y + bob, 0);
+                // Hit squash: every landed round visibly jolts the body.
+                float hf = z.Flash;
+                z.T.localScale = new Vector3(z.BaseScale * (1f + 0.14f * hf), z.BaseScale * (1f - 0.1f * hf), 1f);
                 z.Sr.sortingOrder = Mathf.RoundToInt(-p.y * 100);
 
                 if (z.Kind == "spitter" && p.y < 10.5f && p.y > _squadY + 1.8f)
@@ -1455,9 +1557,14 @@ namespace Ashfall
                 // Contact with the squad
                 if (p.y < _squadY + cr * 0.6f + 0.2f && p.y > _squadY - cr && Mathf.Abs(p.x - _squadX) < cr + z.Radius)
                 {
-                    LoseSoldiers(z.Weight, p);
+                    if (z.Swarm)
+                    {
+                        // Fodder gets trampled: tiny silent attrition instead of a "-1" popup per body.
+                        if (_shieldT <= 0) _soldiers = Mathf.Max(0f, _soldiers - SwarmContactLoss * (1f - _armor));
+                    }
+                    else LoseSoldiers(z.Weight, p);
                     z.Hp = 0;
-                    Fx.I.Blood(p + Vector2.up * 0.5f, 10, new Color(0.35f, 0.45f, 0.15f));
+                    Fx.I.Blood(p + Vector2.up * 0.5f, z.Swarm ? 4 : 10, new Color(0.35f, 0.45f, 0.15f));
                     ReturnZombie(z);
                     _zombies.RemoveAt(i);
                     continue;
@@ -1597,6 +1704,8 @@ namespace Ashfall
                 c.Sr.color = Color.Lerp(Color.white, new Color(1f, 0.85f, 0.6f), c.Flash);
                 c.Sr.sortingOrder = Mathf.RoundToInt(-c.Pos.y * 100);
                 if (string.IsNullOrEmpty(c.Label.text)) c.Label.text = Mathf.CeilToInt(c.Hp).ToString();
+                bool showLbl = c.Pos.y < 9.4f; // keep HP numbers out of the top HUD band
+                if (c.Label.enabled != showLbl) c.Label.enabled = showLbl;
                 if (c.Pos.y < DespawnY) { Destroy(c.T.gameObject); _crates.RemoveAt(i); }
             }
         }
