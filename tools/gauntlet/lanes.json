@@ -1,0 +1,39 @@
+{
+  "_doc": "Gauntlet lanes. Each lane owns files exclusively (no two lanes share a file). Locked files change only via the integrator. shots = ShotDirector ids judged for this lane; refs = refs/<tag>/ pools used as the blind bar.",
+  "locked": [
+    "unity/Assets/Game/Scripts/Sim/",
+    "unity/Assets/Game/Scripts/Runtime/GameBoot.cs",
+    "unity/Assets/Game/Scripts/Runtime/Art.cs",
+    "unity/Assets/Game/Scripts/Runtime/SaveData.cs",
+    "unity/Assets/Game/Scripts/Runtime/ShotDirector.cs",
+    "unity/Assets/Game/Scripts/Editor/",
+    "unity/ProjectSettings/",
+    "tools/"
+  ],
+  "lanes": {
+    "frontend": {
+      "title": "Front-end: menu, campaign map, formation",
+      "owns": ["unity/Assets/Game/Scripts/Runtime/Screens.cs", "unity/Assets/Game/Scripts/Runtime/UIKit.cs"],
+      "shots": {"menu": "menu", "map": "map", "formation": "formation"},
+      "focus": "First impression and navigation screens. Hierarchy, typography, framing art, panel materials, iconography, motion on entry, button affordance. Must read as a premium shipped top-grossing mobile game."
+    },
+    "lane": {
+      "title": "Lane battle (regular zones + endless)",
+      "owns": ["unity/Assets/Game/Scripts/Runtime/LaneScreen.cs", "unity/Assets/Game/Scripts/Runtime/WorldHelpers.cs"],
+      "shots": {"lane_open": "battle", "lane_clash": "battle", "lane_late": "battle", "endless": "battle"},
+      "focus": "The core battle frame: environment depth and set dressing, horde density and readability, unit scale, projectile and muzzle effects, impact feedback, camera framing, sense of chaos and power fantasy."
+    },
+    "arena": {
+      "title": "Boss arena",
+      "owns": ["unity/Assets/Game/Scripts/Runtime/ArenaScreen.cs"],
+      "shots": {"arena_open": "boss", "arena_fight": "boss"},
+      "focus": "Boss presence and scale, arena environment, telegraphs, hero ability spectacle, boss HP framing, cinematic intro, dramatic lighting via additive glow."
+    },
+    "hudfx": {
+      "title": "Combat HUD + VFX",
+      "owns": ["unity/Assets/Game/Scripts/Runtime/CombatWidgets.cs", "unity/Assets/Game/Scripts/Runtime/Fx.cs", "unity/Assets/Game/Scripts/Runtime/Airstrike.cs", "unity/Assets/Game/Scripts/Runtime/Combo.cs", "unity/Assets/Game/Scripts/Runtime/Sfx.cs"],
+      "shots": {"lane_clash": "hud", "arena_fight": "hud"},
+      "focus": "In-battle HUD (hero ult bar, banners, counters, damage numbers) and shared VFX (explosions, hits, airstrike, combo). Juice: punchy, legible, layered, satisfying. HUD must stay out of the action and respect safe areas."
+    }
+  }
+}

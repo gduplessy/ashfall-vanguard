@@ -66,17 +66,26 @@ namespace Ashfall
         }
     }
 
-    /// <summary>Shared bottom-row hero ultimate cards for LaneScreen and ArenaScreen.</summary>
+    /// <summary>Shared bottom-row hero ultimate cards for LaneScreen and ArenaScreen.
+    /// Charging: dimmed portrait with a full-colour "liquid fill" rising from the bottom, a hot fill line and a big %.
+    /// Ready: full-colour portrait, white flash + ribbon pop, pulsing border and a periodic shine sweep.</summary>
     public class HeroUltBar
     {
         class Card
         {
             public HeroDef Hero;
             public float Energy;
+            public Image Fill, Glow, Portrait, ChargedPortrait, FillLine, FillHalo, Flash, Shine;
+            public RectTransform Ribbon, ChargeMask;
+            public TextMeshProUGUI Pct;
+            public float MaskH, MaskW, ShownH = -1f, Pop, ShineT;
+            public int LastPct = -1;
             public bool WasReady;
-            public Image Fill, Glow, Portrait, Charge;
-            public RectTransform Ribbon;
         }
+
+        static readonly Color DimPortrait = new Color(0.30f, 0.30f, 0.34f);
+        static readonly Color ChargedTint = new Color(0.86f, 0.80f, 0.74f);
+        static string[] _pctStr;
 
         readonly List<Card> _cards = new List<Card>();
         readonly Action<HeroDef> _onUlt;
@@ -87,26 +96,69 @@ namespace Ashfall
         public HeroUltBar(Transform root, List<HeroDef> heroes, float startEnergy, Action<HeroDef> onUlt)
         {
             _onUlt = onUlt;
+            if (_pctStr == null)
+            {
+                _pctStr = new string[101];
+                for (int p = 0; p <= 100; p++) _pctStr[p] = p + "%";
+            }
             Root = UI.Rect(root, "cards").HStretch(0, 270, 20, 20);
             UI.SubCanvas(Root, raycast: true);
             for (int i = 0; i < heroes.Count; i++)
             {
                 float w = 236, x = (i - (heroes.Count - 1) / 2f) * (w + 20);
+                const float mh = 196f;
                 var f = UI.Panel(Root, new Color(0.05f, 0.06f, 0.07f, 0.92f), true);
                 f.rectTransform.At(0.5f, 0, w, 270, x, 0);
-                var card = new Card { Hero = heroes[i], Energy = startEnergy };
+                var card = new Card { Hero = heroes[i], Energy = startEnergy, MaskH = mh, MaskW = w - 16 };
                 card.Glow = UI.Img(f.transform, Art.RoundedBorder, Art.Orange, "glow");
                 card.Glow.rectTransform.Fill(-6, -6, -6, -6);
                 card.Glow.gameObject.AddComponent<Pulse>().Amount = 0.04f;
-                var maskRt = UI.Rect(f.transform, "mask").At(0.5f, 1, w - 16, 196, 0, -8);
+                var maskRt = UI.Rect(f.transform, "mask").At(0.5f, 1, w - 16, mh, 0, -8);
                 maskRt.gameObject.AddComponent<RectMask2D>();
                 card.Portrait = UI.Pic(maskRt, Art.HeroPortrait(heroes[i].Id), "por");
                 card.Portrait.preserveAspect = false;
                 card.Portrait.rectTransform.Fill();
-                card.Charge = UI.Img(maskRt, Art.White, new Color(1f, 0.56f, 0.16f, 0.13f), "charge");
-                card.Charge.type = Image.Type.Filled;
-                card.Charge.fillMethod = Image.FillMethod.Vertical;
-                card.Charge.rectTransform.Fill();
+                card.Portrait.color = DimPortrait;
+
+                // Bottom-anchored clip rect that grows with energy; holds a full-colour copy of the portrait.
+                card.ChargeMask = UI.Rect(maskRt, "chargeMask");
+                card.ChargeMask.anchorMin = new Vector2(0, 0); card.ChargeMask.anchorMax = new Vector2(1, 0);
+                card.ChargeMask.pivot = new Vector2(0.5f, 0);
+                card.ChargeMask.sizeDelta = new Vector2(0, 0); card.ChargeMask.anchoredPosition = Vector2.zero;
+                card.ChargeMask.gameObject.AddComponent<RectMask2D>();
+                card.ChargedPortrait = UI.Pic(card.ChargeMask, Art.HeroPortrait(heroes[i].Id), "porCharged");
+                card.ChargedPortrait.preserveAspect = false;
+                card.ChargedPortrait.rectTransform.At(0.5f, 0, w - 16, mh, 0, 0);
+                card.ChargedPortrait.color = ChargedTint;
+                var tint = UI.Img(card.ChargeMask, Art.Gradient, new Color(1f, 0.5f, 0.12f, 0.35f), "chargeTint");
+                tint.type = Image.Type.Simple;
+                tint.rectTransform.At(0.5f, 0, w - 16, mh, 0, mh);
+                tint.rectTransform.localScale = new Vector3(1, -1, 1); // flipped about its bottom pivot: brighter at the bottom
+
+                card.FillHalo = UI.Img(maskRt, Art.Glow, new Color(1f, 0.62f, 0.2f, 0.55f), "fillHalo");
+                card.FillHalo.type = Image.Type.Simple;
+                card.FillHalo.rectTransform.At(0.5f, 0, w + 40, 46, 0, 0);
+                card.FillLine = UI.Img(maskRt, Art.White, new Color(1f, 0.86f, 0.5f, 1f), "fillLine");
+                card.FillLine.type = Image.Type.Simple;
+                card.FillLine.rectTransform.At(0.5f, 0, w - 16, 4, 0, 0);
+
+                card.Pct = UI.Txt(maskRt, "", 48, Color.white, TextAlignmentOptions.Center, true, "pct");
+                card.Pct.rectTransform.At(0.5f, 0.5f, w - 16, 64, 0, 6);
+                card.Pct.textWrappingMode = TextWrappingModes.NoWrap;
+                card.Pct.fontStyle = FontStyles.Bold | FontStyles.Italic;
+                card.Pct.outlineWidth = 0.28f; card.Pct.outlineColor = new Color32(10, 6, 2, 255);
+
+                card.Shine = UI.Img(maskRt, Art.Streak, new Color(1f, 1f, 1f, 0.45f), "shine");
+                card.Shine.type = Image.Type.Simple;
+                card.Shine.rectTransform.At(0.5f, 0.5f, 70, 420, -w, 0);
+                card.Shine.rectTransform.localRotation = Quaternion.Euler(0, 0, -28f);
+                card.Shine.gameObject.SetActive(false);
+
+                card.Flash = UI.Img(maskRt, Art.White, new Color(1f, 0.95f, 0.8f, 0f), "flash");
+                card.Flash.type = Image.Type.Simple;
+                card.Flash.rectTransform.Fill();
+                card.Flash.enabled = false;
+
                 var ebg = UI.Img(f.transform, Art.Rounded, new Color(0, 0, 0, 0.8f), "ebg");
                 ebg.rectTransform.At(0.5f, 0, w - 16, 12, 0, 50);
                 card.Fill = UI.Img(ebg.transform, Art.White, Art.Orange, "e");
@@ -161,13 +213,67 @@ namespace Ashfall
                 }
                 c.Fill.fillAmount = Mathf.Lerp(c.Fill.fillAmount, c.Energy / 100f, dt * 10f);
                 bool ready = c.Energy >= 100f && !over;
-                if (ready && !c.WasReady && !autoUlt) Sfx.I.Play("ready", 0.7f, 0f, 0.6f);
-                c.WasReady = ready;
                 c.Glow.enabled = ready;
-                c.Charge.fillAmount = ready ? 0f : c.Fill.fillAmount;
-                c.Portrait.color = ready ? Color.white : new Color(0.8f, 0.8f, 0.84f);
+                if (ready && !c.WasReady)
+                {
+                    c.Pop = 1f;
+                    c.ShineT = 0f;
+                    if (!autoUlt) Sfx.I?.Play("ready", 0.7f, 0f, 0.6f);
+                }
+                c.WasReady = ready;
+
+                // Liquid charge fill (only touches the RectTransform when it visibly moves).
+                float frac = ready ? 0f : Mathf.Clamp01(c.Fill.fillAmount);
+                float h = Mathf.Round(frac * c.MaskH);
+                if (Mathf.Abs(h - c.ShownH) >= 1f)
+                {
+                    c.ShownH = h;
+                    c.ChargeMask.sizeDelta = new Vector2(0, h);
+                    bool line = h > 1f && h < c.MaskH - 1f;
+                    c.FillLine.enabled = line;
+                    c.FillHalo.enabled = line;
+                    c.FillLine.rectTransform.anchoredPosition = new Vector2(0, h - 2f);
+                    c.FillHalo.rectTransform.anchoredPosition = new Vector2(0, h - 23f);
+                }
+                c.Portrait.color = ready ? Color.white : DimPortrait;
+
+                int pct = ready || over ? -1 : Mathf.Clamp(Mathf.FloorToInt(c.Energy), 0, 99);
+                if (pct != c.LastPct)
+                {
+                    c.LastPct = pct;
+                    c.Pct.enabled = pct >= 0;
+                    if (pct >= 0) c.Pct.text = _pctStr[pct];
+                }
+
                 if (c.Ribbon.gameObject.activeSelf != ready)
                     c.Ribbon.gameObject.SetActive(ready);
+
+                // Ready flash + ribbon pop.
+                if (c.Pop > 0f)
+                {
+                    c.Pop = Mathf.Max(0f, c.Pop - dt * 3.2f);
+                    c.Flash.enabled = c.Pop > 0f;
+                    c.Flash.color = new Color(1f, 0.95f, 0.8f, c.Pop * c.Pop * 0.75f);
+                    float e = c.Pop * c.Pop;
+                    c.Ribbon.localScale = new Vector3(1f + e * 0.6f, 1f + e * 0.6f, 1f);
+                }
+                else if (c.Flash.enabled) c.Flash.enabled = false;
+
+                // Periodic shine sweep across a ready portrait.
+                if (ready)
+                {
+                    c.ShineT += dt;
+                    const float sweep = 0.45f, period = 1.7f;
+                    float st = c.ShineT % period;
+                    bool on = st < sweep;
+                    if (c.Shine.gameObject.activeSelf != on) c.Shine.gameObject.SetActive(on);
+                    if (on)
+                    {
+                        float k = st / sweep;
+                        c.Shine.rectTransform.anchoredPosition = new Vector2(Mathf.Lerp(-c.MaskW, c.MaskW, k), 0);
+                    }
+                }
+                else if (c.Shine.gameObject.activeSelf) c.Shine.gameObject.SetActive(false);
             }
         }
     }

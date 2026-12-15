@@ -43,3 +43,6 @@ __pycache__/
 .env.*
 .DS_Store
 Thumbs.db
+# Gauntlet loop runs and downloaded reference footage (never committed)
+gauntlet-runs/
+refs/

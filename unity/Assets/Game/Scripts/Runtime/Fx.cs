@@ -18,7 +18,7 @@ namespace Ashfall
             public int ActiveIdx = -1;
         }
 
-        class Txt { public TextMeshPro T; public float Life, Max; public Vector3 Vel; public bool Active; public float Scale; }
+        class Txt { public TextMeshPro T; public float Life, Max; public Vector3 Vel; public bool Active; public float Scale; public bool Crit; public float Tilt; }
 
         const int PoolSize = 900;
         const int DecalPoolSize = 160;
@@ -26,7 +26,7 @@ namespace Ashfall
         readonly List<P> _activePs = new List<P>(PoolSize);
         readonly List<Txt> _ts = new List<Txt>();
         readonly SpriteRenderer[] _decals = new SpriteRenderer[DecalPoolSize];
-        int _next, _decalCursor;
+        int _next, _decalCursor, _txtSeq;
         Transform _root;
         public bool Ambient;
 
@@ -54,8 +54,20 @@ namespace Ashfall
                 var t = go.AddComponent<TextMeshPro>();
                 t.alignment = TextAlignmentOptions.Center; t.fontStyle = FontStyles.Bold;
                 t.textWrappingMode = TextWrappingModes.NoWrap;
-                t.outlineWidth = 0.25f; t.outlineColor = new Color32(0, 0, 0, 230);
+                t.outlineWidth = 0.3f; t.outlineColor = new Color32(14, 6, 2, 255);
+                t.enableVertexGradient = true;
                 t.sortingOrder = 30000;
+                // Soft drop shadow so numbers read over bright additive VFX and busy floors.
+                var m = t.fontMaterial;
+                if (m != null && m.HasProperty(ShaderUtilities.ID_UnderlayColor))
+                {
+                    m.EnableKeyword(ShaderUtilities.Keyword_Underlay);
+                    m.SetColor(ShaderUtilities.ID_UnderlayColor, new Color(0, 0, 0, 0.65f));
+                    m.SetFloat(ShaderUtilities.ID_UnderlayOffsetX, 0.35f);
+                    m.SetFloat(ShaderUtilities.ID_UnderlayOffsetY, -0.45f);
+                    m.SetFloat(ShaderUtilities.ID_UnderlayDilate, 0.3f);
+                    m.SetFloat(ShaderUtilities.ID_UnderlaySoftness, 0.25f);
+                }
                 go.SetActive(false);
                 _ts.Add(new Txt { T = t });
             }
@@ -143,10 +155,18 @@ namespace Ashfall
                 float k = t.Life / t.Max;
                 if (k >= 1) { t.Active = false; t.T.gameObject.SetActive(false); continue; }
                 t.T.transform.position += t.Vel * dt;
-                t.Vel *= 1f / (1f + 4f * dt);
-                float pop = k < 0.12f ? Mathf.Lerp(1.6f, 1f, k / 0.12f) : 1f;
+                t.Vel *= 1f / (1f + 4.5f * dt);
+                t.Vel.y -= 1.2f * dt;
+                // Punch in (overshoot), settle, hold, then shrink + fade on the way out.
+                float pop;
+                if (k < 0.07f) pop = Mathf.Lerp(0.3f, t.Crit ? 1.75f : 1.4f, k / 0.07f);
+                else if (k < 0.2f) pop = Mathf.Lerp(t.Crit ? 1.75f : 1.4f, 1f, (k - 0.07f) / 0.13f);
+                else if (k > 0.72f) pop = Mathf.Lerp(1f, 0.72f, (k - 0.72f) / 0.28f);
+                else pop = 1f;
                 t.T.transform.localScale = Vector3.one * t.Scale * pop;
-                var c = t.T.color; c.a = k > 0.7f ? 1 - (k - 0.7f) / 0.3f : 1; t.T.color = c;
+                if (t.Crit && k < 0.25f)
+                    t.T.transform.localRotation = Quaternion.Euler(0, 0, t.Tilt + Mathf.Sin(t.Life * 70f) * 6f * (1f - k / 0.25f));
+                var c = t.T.color; c.a = k > 0.72f ? 1 - (k - 0.72f) / 0.28f : 1; t.T.color = c;
             }
             if (Ambient) AmbientTick(dt);
         }
@@ -261,6 +281,23 @@ namespace Ashfall
             Flash(pos, tint, 4f * scale, 5f * scale, 0.35f);
             Spawn(Art.Glow, Art.AdditiveHot, pos, Vector2.zero, 0.25f, Color.white, new Color(tint.r, tint.g * 0.5f, 0, 0), 1.5f * scale, 3.5f * scale, 31500);
             Spawn(Art.Ring, Art.Additive, pos, Vector2.zero, 0.35f, new Color(1, 0.8f, 0.5f), new Color(1, 0.4f, 0.1f, 0), 0.5f * scale, 4f * scale, 31400);
+            // Hot white core + 4-point flare sells the first frame of the blast.
+            Spawn(Art.Glow, Art.AdditiveHot, pos, Vector2.zero, 0.09f, new Color(1f, 1f, 0.9f), new Color(1f, 0.8f, 0.4f, 0), 1.1f * scale, 2.2f * scale, 31600);
+            float fa = Random.Range(0f, 45f);
+            for (int i = 0; i < 2; i++)
+            {
+                var fl = Spawn(Art.Streak, Art.AdditiveHot, pos, Vector2.zero, 0.14f, new Color(1f, 0.95f, 0.75f), new Color(1f, 0.5f, 0.1f, 0), 1f, 1f, 31610, 0, 0, fa + i * 90f);
+                fl.CustomScale = true;
+                fl.T.localScale = new Vector3(4.2f * scale, 0.32f * scale, 1);
+            }
+            // Delayed secondary shockwave ring (starts larger, thinner, faster fade).
+            Spawn(Art.Ring, Art.Additive, pos, Vector2.zero, 0.22f, new Color(1f, 0.95f, 0.8f, 0.7f), new Color(1f, 0.6f, 0.2f, 0), 1.2f * scale, 5.5f * scale, 31410);
+            // Heavy ember chunks that arc out and fall.
+            for (int i = 0; i < 6; i++)
+            {
+                var v = new Vector2(Random.Range(-5f, 5f), Random.Range(3f, 7.5f)) * Mathf.Sqrt(scale);
+                Spawn(Art.Dot, Art.AdditiveHot, pos, v, Random.Range(0.5f, 0.85f), new Color(1f, 0.85f, 0.45f), new Color(1f, 0.25f, 0f, 0), 0.16f * scale, 0.06f, 31500, 14f, 0.8f);
+            }
             for (int i = 0; i < 10; i++)
             {
                 var v = Random.insideUnitCircle * 2.5f * scale + Vector2.up * scale;
@@ -355,16 +392,45 @@ namespace Ashfall
 
         public void Number(Vector3 pos, string text, Color c, float scale = 1f)
         {
-            foreach (var t in _ts)
+            if (string.IsNullOrEmpty(text) || _ts.Count == 0) return;
+            Txt t = null;
+            float oldest = -1f;
+            Txt oldestT = null;
+            for (int i = 0; i < _ts.Count; i++)
             {
-                if (t.Active) continue;
-                t.Active = true; t.Life = 0; t.Max = 1.1f; t.Scale = scale;
-                t.T.gameObject.SetActive(true);
-                t.T.text = text; t.T.color = c; t.T.fontSize = 6;
-                t.T.transform.position = pos + new Vector3(Random.Range(-0.3f, 0.3f), 0, 0);
-                t.Vel = new Vector3(Random.Range(-0.4f, 0.4f), 2.6f, 0);
-                return;
+                var cand = _ts[i];
+                if (!cand.Active) { t = cand; break; }
+                float age = cand.Life / cand.Max;
+                if (age > oldest) { oldest = age; oldestT = cand; }
             }
+            if (t == null) t = oldestT; // recycle the most-faded number instead of dropping the new one
+
+            bool crit = text.StartsWith("CRIT", System.StringComparison.Ordinal);
+            if (crit && text.Length > 5 && text[4] == ' ')
+                text = "<size=55%><cspace=0.08em>CRIT!</cspace></size>\n" + text.Substring(5);
+
+            t.Active = true; t.Life = 0; t.Crit = crit;
+            t.Max = crit ? 1.2f : 1.05f;
+            t.Scale = scale * (crit ? 1.3f : 1f);
+            t.Tilt = crit ? Random.Range(-9f, 9f) : 0f;
+            t.T.gameObject.SetActive(true);
+            t.T.text = text;
+            t.T.fontSize = 6.5f;
+            t.T.fontStyle = crit ? (FontStyles.Bold | FontStyles.Italic) : FontStyles.Bold;
+            t.T.lineSpacing = crit ? -22f : 0f;
+            // Bright top -> saturated bottom gradient reads as "hot" and stays legible on any floor.
+            Color top, bot;
+            if (crit) { top = new Color(1f, 1f, 0.82f); bot = new Color(1f, 0.42f, 0.08f); }
+            else { top = Color.Lerp(c, Color.white, 0.6f); bot = new Color(c.r * 0.92f, c.g * 0.78f, c.b * 0.7f); }
+            top.a = 1f; bot.a = 1f;
+            t.T.colorGradient = new VertexGradient(top, top, bot, bot);
+            t.T.color = Color.white;
+            t.T.sortingOrder = 32100 + (_txtSeq++ & 255); // above all world VFX (max 32767)
+            t.T.transform.localRotation = Quaternion.Euler(0, 0, t.Tilt);
+            float side = Random.value < 0.5f ? -1f : 1f;
+            t.T.transform.position = pos + new Vector3(side * Random.Range(0.1f, 0.45f), Random.Range(-0.1f, 0.2f), 0);
+            t.Vel = new Vector3(side * Random.Range(0.6f, 1.4f), crit ? 4.2f : 3.4f, 0);
+            t.T.transform.localScale = Vector3.one * t.Scale * 0.3f;
         }
     }
 

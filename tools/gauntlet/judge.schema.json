@@ -1,0 +1,11 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["winner", "confidence", "gap_A", "gap_B"],
+  "properties": {
+    "winner": {"type": "string", "enum": ["A", "B"]},
+    "confidence": {"type": "string", "enum": ["low", "medium", "high"]},
+    "gap_A": {"type": "string", "description": "Single biggest concrete visual weakness of A relative to B (or relative to a top-grossing shipped game if A won)."},
+    "gap_B": {"type": "string", "description": "Single biggest concrete visual weakness of B relative to A (or relative to a top-grossing shipped game if B won)."}
+  }
+}

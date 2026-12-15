@@ -110,6 +110,40 @@ namespace Ashfall
         readonly System.Text.StringBuilder _buffSb = new System.Text.StringBuilder(64);
         float _lastHudDmg = -1f, _lastHudRate = -1f, _lastHudArmor = -1f;
         bool _lastHudWar, _lastHudShd;
+        Image _bossBorder; TextMeshProUGUI _bossTag; Color _lastBorderCol;
+        float _bossHitFlash;
+
+        // Boss presence (fake lighting via additive glow; Light2D is banned on target GPUs)
+        Color _bossAccent;
+        float _bossBaseScale, _bossPunch, _introDrop = 1f, _presenceK, _emberT;
+        SpriteRenderer _auraBack, _auraCore, _groundPool, _groundShadow;
+        readonly SpriteRenderer[] _domainRings = new SpriteRenderer[2];
+
+        static Color BossAccent(string id) => id switch
+        {
+            "boss_matriarch" => new Color(0.55f, 1f, 0.3f),
+            "boss_ironhide" => new Color(1f, 0.55f, 0.2f),
+            "boss_choir" => new Color(0.75f, 0.35f, 1f),
+            "boss_leviathan" => new Color(0.25f, 0.85f, 0.9f),
+            "boss_frostjaw" => new Color(0.45f, 0.85f, 1f),
+            "boss_wyrm" => new Color(1f, 0.7f, 0.3f),
+            "boss_helios" => new Color(1f, 0.78f, 0.25f),
+            "boss_sovereign" => new Color(1f, 0.25f, 0.3f),
+            _ => new Color(0.92f, 0.22f, 0.2f),
+        };
+
+        static string BossEpithet(string id) => id switch
+        {
+            "boss_matriarch" => "MOTHER OF THE BROOD",
+            "boss_ironhide" => "THE WALKING SIEGE",
+            "boss_choir" => "MANY MOUTHS, ONE SCREAM",
+            "boss_leviathan" => "TERROR OF THE FLOODED DEEP",
+            "boss_frostjaw" => "THE WINTER MAW",
+            "boss_wyrm" => "IT HUNTS BENEATH YOU",
+            "boss_helios" => "THE BURNING ENGINE",
+            "boss_sovereign" => "APEX OF THE RISEN DEAD",
+            _ => "APEX THREAT",
+        };
 
         // ================================================================ setup
         public void Init(int level)
@@ -247,9 +281,10 @@ namespace Ashfall
         void SpawnBoss()
         {
             var go = new GameObject("boss"); go.transform.SetParent(_world, false);
-            var b = new AEnemy { Kind = _bossId, Class = _bossDef.Class, T = go.transform, Boss = true, Radius = 1.7f, Height = 5.2f };
+            var b = new AEnemy { Kind = _bossId, Class = _bossDef.Class, T = go.transform, Boss = true, Radius = 1.9f, Height = 6.4f };
             b.Sr = go.AddComponent<SpriteRenderer>(); b.Sr.sprite = Art.BossSprite(_bossId, out b.BaseTint); b.Sr.sharedMaterial = Art.Lit; b.Sr.color = b.BaseTint;
-            go.transform.localScale = Vector3.one * (b.Height / b.Sr.sprite.bounds.size.y);
+            _bossBaseScale = b.Height / b.Sr.sprite.bounds.size.y;
+            go.transform.localScale = Vector3.one * _bossBaseScale;
             var sh = new GameObject("sh").AddComponent<SpriteRenderer>(); sh.transform.SetParent(go.transform, false);
             sh.sprite = Art.Shadow; sh.sharedMaterial = Art.Unlit; sh.color = new Color(0, 0, 0, 0.6f); sh.sortingOrder = -28000;
             float sw = b.Sr.sprite.bounds.size.x * 0.8f; sh.transform.localScale = new Vector3(sw, sw * 0.3f, 1); b.Shadow = sh;
@@ -257,22 +292,180 @@ namespace Ashfall
             b.Dmg = 0.11f; // fraction of squad max HP per melee hit
             // The opening formation can engage immediately with its ranged squads.
             _bossHome = new Vector2(0, 2.5f);
-            b.Pos = _bossHome + new Vector2(0, 8);
+            b.Pos = _bossHome + new Vector2(0, 10);
             _boss = b;
             _enemies.Add(b);
+            BuildBossPresence();
+        }
+
+        SpriteRenderer WorldSprite(string goName, Sprite s, Material m, int order)
+        {
+            var sr = new GameObject(goName).AddComponent<SpriteRenderer>();
+            sr.transform.SetParent(_world, false);
+            sr.sprite = s; sr.sharedMaterial = m; sr.sortingOrder = order;
+            return sr;
+        }
+
+        /// <summary>Layered additive aura, ground light pool and a scarred "domain" under the boss: reads as a lit,
+        /// grounded giant without Light2D. Six static quads; the two aura layers are the only large overdraw.</summary>
+        void BuildBossPresence()
+        {
+            _bossAccent = BossAccent(_bossId);
+            var crack = WorldSprite("domainCrack", Art.Crack, Art.Unlit, -28500);
+            crack.transform.position = _bossHome + new Vector2(0, 0.2f);
+            crack.transform.localScale = new Vector3(9f, 4.6f, 1); crack.color = new Color(1, 1, 1, 0.75f);
+            _groundShadow = WorldSprite("bossGroundShadow", Art.Shadow, Art.Unlit, -27990);
+            _groundPool = WorldSprite("bossPool", Art.Glow, Art.Additive, -27950);
+            for (int i = 0; i < _domainRings.Length; i++) _domainRings[i] = WorldSprite("domainRing", Art.Ring, Art.Additive, -27900);
+            _auraBack = WorldSprite("auraBack", Art.Glow, Art.Additive, -1000);
+            _auraCore = WorldSprite("auraCore", Art.Glow, Art.Additive, -1000);
+            // The generic floor glow takes the boss's colour so the whole arena reads as its domain.
+            var floor = _world.Find("floorGlow");
+            if (floor != null) floor.GetComponent<SpriteRenderer>().color = _bossAccent * 0.14f;
+            UpdateBossPresence(0f);
+        }
+
+        void UpdateBossPresence(float dt)
+        {
+            var b = _boss;
+            if (b == null || b.T == null || _auraBack == null) return;
+            bool alive = b.Hp > 0 && !b.Dying;
+            bool vis = alive && b.Sr != null && b.Sr.enabled;
+            _presenceK = dt <= 0f ? (vis ? 1f : 0f) : Mathf.MoveTowards(_presenceK, vis ? 1f : 0f, dt * 3f);
+            float t = Time.time;
+            Color acc = _bossEnraged ? Color.Lerp(_bossAccent, new Color(1f, 0.2f, 0.15f), 0.65f) : _bossAccent;
+            float pulse = 0.5f + 0.5f * Mathf.Sin(t * (_bossEnraged ? 5.5f : 2.2f));
+
+            // Idle breathing + hit squash. Never touches rotation (the death tumble owns it).
+            _bossPunch *= Mathf.Exp(-dt * 9f);
+            if (alive)
+            {
+                float br = Mathf.Sin(t * (_bossEnraged ? 3.6f : 2.2f));
+                b.T.localScale = new Vector3(_bossBaseScale * (1f - 0.012f * br + _bossPunch), _bossBaseScale * (1f + 0.022f * br - _bossPunch * 0.6f), 1f);
+            }
+
+            float k = _presenceK;
+            Vector2 c = b.Center + new Vector2(0, 0.3f);
+            int order = b.Sr != null ? b.Sr.sortingOrder : 0;
+            _auraBack.transform.position = c;
+            _auraBack.transform.localScale = new Vector3(8.8f, 9.6f, 1) * (1f + 0.04f * pulse);
+            _auraBack.sortingOrder = order - 3;
+            _auraBack.color = acc * ((0.26f + 0.12f * pulse) * k);
+            _auraCore.transform.position = c + new Vector2(0, -0.6f);
+            _auraCore.transform.localScale = new Vector3(4.6f, 4.2f, 1);
+            _auraCore.sortingOrder = order - 2;
+            _auraCore.color = Color.Lerp(acc, Color.white, 0.35f) * ((0.16f + 0.08f * (1f - pulse)) * k);
+
+            // Ground stays put while the boss is still falling in.
+            Vector2 g = _introDrop < 1f ? _bossHome : b.Pos;
+            float gs = Mathf.Lerp(0.35f, 1f, _introDrop);
+            _groundShadow.transform.position = g + new Vector2(0, 0.15f);
+            _groundShadow.transform.localScale = new Vector3(8.5f, 2.6f, 1) * gs;
+            _groundShadow.color = new Color(0, 0, 0, 0.6f * Mathf.Lerp(0.4f, 1f, _introDrop) * k);
+            _groundPool.transform.position = g + new Vector2(0, 0.25f);
+            _groundPool.transform.localScale = new Vector3(10f, 3f, 1) * gs;
+            _groundPool.color = acc * ((0.28f + 0.1f * pulse) * k * _introDrop);
+            for (int i = 0; i < _domainRings.Length; i++)
+            {
+                float ph = Mathf.Repeat(t / 2.4f + i * 0.5f, 1f);
+                var r = _domainRings[i];
+                r.transform.position = g + new Vector2(0, 0.2f);
+                float w = Mathf.Lerp(2.5f, 11f, ph);
+                r.transform.localScale = new Vector3(w, w * 0.32f, 1);
+                r.color = acc * (0.5f * (1f - ph) * k * _introDrop);
+            }
+
+            // A slow trickle of spores/embers rising off the boss (pooled Fx particles, ~10 alive at once).
+            if (vis && dt > 0f)
+            {
+                _emberT -= dt;
+                if (_emberT <= 0f)
+                {
+                    _emberT = _bossEnraged ? 0.06f : 0.1f;
+                    var p = b.Pos + new Vector2(Random.Range(-2.6f, 2.6f), Random.Range(0.3f, b.Height * 0.8f));
+                    Fx.I.Rising(p, Art.Dot, Color.Lerp(acc, Color.white, 0.25f), 1, 0.3f);
+                }
+            }
         }
 
         IEnumerator Intro()
         {
             _over = true;
-            float t = 0;
+            Vector2 start = _bossHome + new Vector2(0, 10f);
+            _boss.Pos = start; _introDrop = 0f;
             Sfx.I.Play("growl", 1f, 0);
-            while (t < 1.1f) { t += Time.deltaTime; _boss.Pos = Vector2.Lerp(_bossHome + new Vector2(0, 8), _bossHome, Mathf.SmoothStep(0, 1, t / 1.1f)); yield return null; }
-            CameraRig.I.Shake(0.6f);
-            Fx.I.Explosion(_bossHome, 1.6f, new Color(0.7f, 0.6f, 0.5f));
+            // Tremors before the drop while the landing shadow grows.
+            float t = 0;
+            while (t < 0.45f) { t += Time.deltaTime; CameraRig.I.Shake(0.5f * Time.deltaTime); yield return null; }
+            t = 0;
+            const float drop = 0.75f;
+            while (t < drop)
+            {
+                t += Time.deltaTime;
+                float k = Mathf.Clamp01(t / drop);
+                _introDrop = k;
+                _boss.Pos = Vector2.LerpUnclamped(start, _bossHome, k * k);
+                yield return null;
+            }
+            _boss.Pos = _bossHome; _introDrop = 1f;
+            // Impact: squash, shockwaves, debris, scorched crater, white flash.
+            _bossPunch = 0.14f;
+            CameraRig.I.Shake(0.9f);
+            CameraRig.I.HitStop(0.07f);
+            Fx.I.Explosion(_bossHome + Vector2.up * 0.4f, 2.2f, new Color(0.75f, 0.62f, 0.5f));
+            Fx.I.Ring(_bossHome, _bossAccent, 1f, 13f, 0.8f);
+            Fx.I.Ring(_bossHome + Vector2.up * 0.2f, new Color(1f, 0.9f, 0.75f), 0.6f, 8f, 0.45f);
+            for (int i = 0; i < 16; i++) Fx.I.Debris(_bossHome + Random.insideUnitCircle * 1.5f, new Color(0.42f, 0.36f, 0.32f));
+            Fx.I.Decal(_bossHome, new Color(0, 0, 0, 0.7f), 5f, Art.Crack);
+            if (_flash != null) _flash.color = new Color(1, 1, 1, 0.35f);
             Sfx.I.Play("boom", 1f, 0);
-            yield return Banner(_bossDef.Name.ToUpperInvariant(), Art.Red, 0.9f);
+            yield return new WaitForSeconds(0.2f);
+            Sfx.I.Play("growl", 0.9f, 0.05f, 0f);
+            StartCoroutine(IntroCard());
+            yield return new WaitForSeconds(1.2f);
             _over = false;
+            // Contextual instruction panel (UpdateInstruction) replaces the old static controls hint.
+        }
+
+        /// <summary>Cinematic boss title card across the empty middle of the arena.</summary>
+        IEnumerator IntroCard()
+        {
+            var accent = _bossAccent;
+            var card = UI.Rect(GameBoot.I.UiFull, "bossCard");
+            card.HStretch(0.52f, 280f);
+            UI.SubCanvas(card, raycast: false);
+            var group = card.gameObject.AddComponent<CanvasGroup>();
+            group.blocksRaycasts = false; group.interactable = false;
+            var halo = UI.Img(card, Art.Glow, new Color(accent.r, accent.g, accent.b, 0.45f), "halo");
+            halo.type = Image.Type.Simple; halo.rectTransform.At(0.5f, 0.5f, 1500, 560);
+            var strip = UI.Img(card, Art.White, new Color(0.05f, 0.01f, 0.01f, 0.82f), "strip");
+            strip.type = Image.Type.Simple; strip.rectTransform.Fill();
+            var lineTop = UI.Img(card, Art.White, accent, "lineTop"); lineTop.type = Image.Type.Simple; lineTop.rectTransform.HStretch(1, 6);
+            var lineBot = UI.Img(card, Art.White, accent, "lineBot"); lineBot.type = Image.Type.Simple; lineBot.rectTransform.HStretch(0, 6);
+            var sub = UI.Txt(card, $"ZONE {_level.Level}  ·  BOSS ENCOUNTER", 32, Color.Lerp(accent, Color.white, 0.35f), TextAlignmentOptions.Center, true);
+            sub.rectTransform.HStretch(1, 44, -26, 40); sub.characterSpacing = 10;
+            var title = UI.Title(card, _bossDef.Name, 104, Color.white);
+            title.rectTransform.HStretch(0.5f, 130, -2, 40);
+            title.textWrappingMode = TextWrappingModes.NoWrap;
+            title.enableAutoSizing = true; title.fontSizeMin = 60; title.fontSizeMax = 104;
+            var epi = UI.Txt(card, BossEpithet(_bossId), 32, new Color(1f, 0.86f, 0.78f, 0.92f), TextAlignmentOptions.Center, true);
+            epi.rectTransform.HStretch(0, 44, 26, 40); epi.characterSpacing = 8; epi.fontStyle = FontStyles.Bold | FontStyles.Italic;
+            const float dur = 2.4f;
+            float t = 0;
+            while (t < dur)
+            {
+                if (card == null) yield break;
+                t += Time.deltaTime;
+                float open = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / 0.22f));
+                card.localScale = new Vector3(1f, Mathf.Max(0.001f, open), 1f);
+                title.rectTransform.localScale = Vector3.one * (Mathf.Lerp(1.5f, 1f, Mathf.Clamp01(t / 0.28f)) + 0.03f * t);
+                float lines = Mathf.Clamp01((t - 0.1f) / 0.35f);
+                lineTop.rectTransform.localScale = new Vector3(lines, 1, 1);
+                lineBot.rectTransform.localScale = new Vector3(lines, 1, 1);
+                group.alpha = t > dur - 0.4f ? Mathf.Clamp01((dur - t) / 0.4f) : 1f;
+                yield return null;
+            }
+            if (card != null) Destroy(card.gameObject);
         }
 
         // ================================================================ loop
@@ -284,6 +477,7 @@ namespace Ashfall
                 return;
             }
             float dt = Time.deltaTime;
+            UpdateBossPresence(dt);
             TickDyingEnemies(dt);
             UpdateHud(dt);
             if (_over) { if (_drag != null || _pendingTap || _dragFingerId >= 0) CancelDrag(); return; }
@@ -979,6 +1173,7 @@ namespace Ashfall
             }
             float dealt = Mathf.Min(e.Hp, dmg);
             e.Hp -= dmg; e.Flash = 1;
+            if (e.Boss) { _bossPunch = Mathf.Min(0.06f, _bossPunch + 0.012f); _bossHitFlash = 1f; }
             if (by != null) by.Dealt += dealt;
             if (e.Boss)
             {
@@ -1078,6 +1273,10 @@ namespace Ashfall
                 Sfx.I.Play("growl", 1f, 0);
                 CameraRig.I.Shake(0.55f);
                 Fx.I.Ring(b.Center, Art.Red, 0.8f, 7.5f, 0.55f);
+                Fx.I.Ring(b.Pos, new Color(1f, 0.3f, 0.2f), 1f, 12f, 0.7f);
+                Fx.I.Glow(b.Center, new Color(1f, 0.25f, 0.15f), 9f, 0.6f);
+                _bossPunch = 0.1f;
+                if (_bossTag != null) _bossTag.text = $"ZONE {_level.Level} · BOSS · ENRAGED";
                 StartCoroutine(Banner("ENRAGED!", Art.Red, 1.1f));
             }
             if (!_bossBusy) b.Pos = Vector2.MoveTowards(b.Pos, _bossHome, 1.5f * dt);
@@ -1783,18 +1982,36 @@ namespace Ashfall
             // Boss bar
             var topHud = UI.Rect(root, "topHud").Fill();
             UI.SubCanvas(topHud, raycast: false);
-            var bp = UI.Panel(topHud, new Color(0.12f, 0.02f, 0.02f, 0.9f), out var bpBorder); bp.rectTransform.HStretch(1, 120, -20, 24);
-            bpBorder.color = new Color(1f, 0.3f, 0.25f, 0.5f);
-            var por = UI.Img(bp.transform, Art.Circle, new Color(0.3f, 0.04f, 0.03f), "por"); por.rectTransform.At(0, 0.5f, 96, 96, 12, 0);
+            var acc = _bossAccent;
+            // Boss-coloured underglow framing the bar (soft, behind the panel).
+            var under = UI.Img(topHud, Art.Glow, new Color(acc.r, acc.g, acc.b, 0.32f), "bossUnderglow"); under.type = Image.Type.Simple;
+            under.rectTransform.At(0.5f, 1f, 1400, 300, 0, 60);
+            var bp = UI.Panel(topHud, new Color(0.12f, 0.02f, 0.02f, 0.92f), out var bpBorder); bp.rectTransform.HStretch(1, 128, -20, 24);
+            _bossBorder = bpBorder;
+            _lastBorderCol = bpBorder.color = new Color(1f, 0.3f, 0.25f, 0.5f);
+            var por = UI.Img(bp.transform, Art.Circle, Color.Lerp(new Color(0.3f, 0.04f, 0.03f), acc, 0.2f), "por"); por.rectTransform.At(0, 0.5f, 100, 100, 12, 0);
+            var porRing = UI.Img(por.transform, Art.Ring, new Color(acc.r, acc.g, acc.b, 0.9f), "porRing"); porRing.type = Image.Type.Simple; porRing.rectTransform.Fill(-8, -8, -8, -8);
             var bossPor = UI.Pic(por.transform, Art.BossSprite(_bossId, out var bossPorTint), "boss");
             bossPor.color = bossPorTint; bossPor.rectTransform.Fill(6, 4, 6, 4);
-            UI.Label(bp.transform, $"Zone {_level.Level} · Boss", new Color(1f, 0.55f, 0.5f)).rectTransform.At(0, 1, 500, 24, 124, -14);
-            var nm = UI.Txt(bp.transform, _bossDef.Name.ToUpperInvariant(), 34, Color.white, TextAlignmentOptions.Left, true); nm.rectTransform.At(0, 1, 560, 40, 124, -36); nm.characterSpacing = 4;
-            _bossHpTxt = UI.Txt(bp.transform, "", 22, Art.TextDim, TextAlignmentOptions.Right, true); _bossHpTxt.rectTransform.At(1, 1, 300, 30, -20, -40);
-            var bbg = UI.Img(bp.transform, Art.Rounded, new Color(0, 0, 0, 0.75f), "bbg"); bbg.rectTransform.At(0, 0, 0, 22, 124, 16);
-            bbg.rectTransform.anchorMax = new Vector2(1, 0); bbg.rectTransform.sizeDelta = new Vector2(-144, 22); bbg.rectTransform.pivot = new Vector2(0, 0);
+            _bossTag = UI.Label(bp.transform, $"Zone {_level.Level} · Boss", new Color(1f, 0.55f, 0.5f)); _bossTag.rectTransform.At(0, 1, 560, 24, 128, -14);
+            var nm = UI.Txt(bp.transform, _bossDef.Name.ToUpperInvariant(), 36, Color.white, TextAlignmentOptions.Left, true); nm.rectTransform.At(0, 1, 560, 42, 128, -36); nm.characterSpacing = 4;
+            nm.outlineWidth = 0.15f; nm.outlineColor = new Color32(0, 0, 0, 200);
+            _bossHpTxt = UI.Txt(bp.transform, "", 26, new Color(0.95f, 0.9f, 0.88f), TextAlignmentOptions.Right, true); _bossHpTxt.rectTransform.At(1, 1, 300, 32, -20, -40);
+            var bbg = UI.Img(bp.transform, Art.Rounded, new Color(0, 0, 0, 0.8f), "bbg"); bbg.rectTransform.At(0, 0, 0, 28, 128, 14);
+            bbg.rectTransform.anchorMax = new Vector2(1, 0); bbg.rectTransform.sizeDelta = new Vector2(-148, 28); bbg.rectTransform.pivot = new Vector2(0, 0);
             _bossBarLag = UI.Img(bbg.transform, Art.White, new Color(1f, 0.85f, 0.6f), "lag"); _bossBarLag.type = Image.Type.Filled; _bossBarLag.fillMethod = Image.FillMethod.Horizontal; _bossBarLag.rectTransform.Fill(2, 2, 2, 2);
             _bossBar = UI.Img(bbg.transform, Art.White, UI.Bad, "bar"); _bossBar.type = Image.Type.Filled; _bossBar.fillMethod = Image.FillMethod.Horizontal; _bossBar.rectTransform.Fill(2, 2, 2, 2);
+            var gloss = UI.Img(bbg.transform, Art.Gradient, new Color(1, 1, 1, 0.22f), "gloss"); gloss.type = Image.Type.Simple; gloss.rectTransform.Fill(2, 14, 2, 2);
+            // 10% segment ticks, with a taller gold marker at the 50% enrage threshold.
+            for (int i = 1; i < 10; i++)
+            {
+                bool half = i == 5;
+                var tk = UI.Img(bbg.transform, Art.White, half ? new Color(1f, 0.82f, 0.3f) : new Color(0, 0, 0, 0.5f), half ? "enrageMark" : "tick");
+                tk.type = Image.Type.Simple;
+                var tr = tk.rectTransform;
+                tr.anchorMin = new Vector2(i / 10f, 0); tr.anchorMax = new Vector2(i / 10f, 1); tr.pivot = new Vector2(0.5f, 0.5f);
+                tr.sizeDelta = half ? new Vector2(5, 12) : new Vector2(3, -4); tr.anchoredPosition = Vector2.zero;
+            }
 
             _buffTxt = UI.Txt(topHud, "", 22, new Color(1f, 0.8f, 0.55f), TextAlignmentOptions.Left, true); _buffTxt.rectTransform.At(0, 1, 700, 30, 32, -152);
 
@@ -1925,6 +2142,14 @@ namespace Ashfall
                 _buffTxt.text = _buffSb.ToString();
             }
             if (_flash.color.a > 0f) _flash.color = new Color(1, 1, 1, Mathf.Max(0, _flash.color.a - dt * 2.5f));
+            // Panel border: flashes on boss hits, throbs red once enraged. Only dirties the canvas when it changes.
+            _bossHitFlash = Mathf.Max(0f, _bossHitFlash - dt * 5f);
+            if (_bossBorder != null)
+            {
+                var bc = _bossEnraged ? new Color(1f, 0.22f, 0.18f, 0.6f + 0.35f * Mathf.Sin(Time.time * 6f)) : new Color(1f, 0.3f, 0.25f, 0.5f);
+                if (_bossHitFlash > 0f) bc = Color.Lerp(bc, new Color(1f, 0.92f, 0.8f, 1f), _bossHitFlash * 0.7f);
+                if (bc != _lastBorderCol) { _lastBorderCol = bc; _bossBorder.color = bc; }
+            }
             _strike?.Tick(dt, _over);
             _combo?.Tick(dt, _over);
             _ultBar?.Tick(dt, _over, 3.2f, SaveData.Current != null && SaveData.Current.autoUlts);

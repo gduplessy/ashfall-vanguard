@@ -55,6 +55,34 @@ public static class BuildTool
         if (Application.isBatchMode) EditorApplication.Exit(s.result == BuildResult.Succeeded ? 0 : 1);
     }
 
+    /// <summary>Windows player used only by the gauntlet capture harness (tools/gauntlet). Run with -shots &lt;dir&gt;.</summary>
+    [MenuItem("Ashfall/Build Shots Player (Windows)")]
+    public static void BuildShots()
+    {
+        ConfigurePlayer();
+        ConfigureUrp();
+        if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64)
+            EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Standalone, BuildTarget.StandaloneWindows64);
+        PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x);
+        PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
+        PlayerSettings.defaultScreenWidth = 540;
+        PlayerSettings.defaultScreenHeight = 1206;   // Pixel 11 Pro aspect (1280x2856), captured at 2x
+        PlayerSettings.resizableWindow = false;
+        PlayerSettings.runInBackground = true;
+        const string exe = "../Builds/shots/AshfallShots.exe";
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(exe)));
+        var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+        {
+            scenes = new[] { ScenePath },
+            locationPathName = exe,
+            target = BuildTarget.StandaloneWindows64,
+            options = BuildOptions.None,
+        });
+        var s = report.summary;
+        Debug.Log($"[Ashfall] Shots build {s.result}: {s.outputPath}, {s.totalErrors} errors, {s.totalTime}");
+        if (Application.isBatchMode) EditorApplication.Exit(s.result == BuildResult.Succeeded ? 0 : 1);
+    }
+
     [MenuItem("Ashfall/Build Android Release AAB")]
     public static void BuildAndroidRelease()
     {
