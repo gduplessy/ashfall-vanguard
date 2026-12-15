@@ -700,9 +700,9 @@ namespace Ashfall
         sealed class Crossing
         {
             public Transform Root, Crew;
-            public SpriteRenderer Barrier;
+            public SpriteRenderer Barrier, Beacon;
             public TextMeshPro Label;
-            public bool Left, Linked;
+            public bool Left, Linked, Passed;
         }
 
         readonly List<Crossing> _crossings = new List<Crossing>(2);
@@ -719,9 +719,23 @@ namespace Ashfall
             row.Barrier.transform.SetParent(row.Root, false);
             row.Barrier.transform.localPosition = new Vector3(-x, -0.34f, 0);
             row.Barrier.sprite = Art.Get("prop_barricade");
-            row.Barrier.transform.localScale = Vector3.one * (CombatTuning.RoadblockWidth / row.Barrier.sprite.bounds.size.x);
+            if (row.Barrier.sprite)
+                row.Barrier.transform.localScale = Vector3.one * (CombatTuning.RoadblockWidth / row.Barrier.sprite.bounds.size.x);
+            else
+            {
+                row.Barrier.sprite = Art.Rounded;
+                row.Barrier.color = Art.Red;
+                row.Barrier.transform.localScale = new Vector3(CombatTuning.RoadblockWidth, 0.74f, 1f);
+            }
             row.Barrier.sharedMaterial = Art.Unlit;
             row.Barrier.sortingOrder = 802;
+            row.Beacon = new GameObject("warning light").AddComponent<SpriteRenderer>();
+            row.Beacon.transform.SetParent(row.Root, false);
+            row.Beacon.transform.localPosition = new Vector3(-x, 0.12f, 0);
+            row.Beacon.transform.localScale = new Vector3(4.6f, 2.5f, 1f);
+            row.Beacon.sprite = Art.Glow;
+            row.Beacon.sharedMaterial = Art.AdditiveHot;
+            row.Beacon.sortingOrder = 799;
             _crossings.Add(row);
         }
 
@@ -731,10 +745,22 @@ namespace Ashfall
             {
                 var row = _crossings[i];
                 row.Root.position += Vector3.down * travel;
+                if (row.Passed)
+                {
+                    if (row.Root.position.y < DespawnY)
+                    {
+                        Destroy(row.Root.gameObject);
+                        _crossings.RemoveAt(i--);
+                    }
+                    continue;
+                }
+                float pulse = 0.68f + 0.27f * Mathf.Sin(_time * 10f);
+                row.Beacon.color = new Color(1f, 0.06f, 0.015f, pulse);
                 if (_lastRescued && !row.Linked)
                 {
                     row.Linked = true;
                     row.Label.text = "+6";
+                    row.Label.fontSize = 9f;
                     row.Label.color = new Color(0.92f, 1f, 0.32f);
                 }
                 // Resolve once even if a dropped frame or vertical drag skips over the line.
@@ -760,8 +786,11 @@ namespace Ashfall
                     Fx.I.Sparks(at, 14, Art.Orange);
                     CameraRig.I.Shake(0.12f);
                 }
-                Destroy(row.Root.gameObject);
-                _crossings.RemoveAt(i--);
+                // Let a bypassed roadblock travel past the convoy instead of popping away.
+                row.Passed = true;
+                row.Beacon.enabled = false;
+                row.Barrier.enabled = change >= 0;
+                row.Crew.gameObject.SetActive(false);
             }
         }
 
@@ -2462,7 +2491,7 @@ namespace Ashfall
             foreach (var kv in _buffs) { if (!kv.Value.go.activeSelf) continue; var rt = (RectTransform)kv.Value.go.transform; rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0, 0.5f); rt.anchoredPosition = new Vector2(bx, 0); bx += 136; }
             if (_flash.color.a > 0f) _flash.color = new Color(1, 1, 1, Mathf.Max(0, _flash.color.a - Time.deltaTime * 2.5f));
             _strike?.Tick(Time.deltaTime, _over);
-            _combo?.Tick(Time.deltaTime, _over);
+            _combo?.Tick(Time.deltaTime, _over, _crossings.Count > 0);
             _ultBar?.Tick(Time.deltaTime, _over, 0f, SaveData.Current != null && SaveData.Current.autoUlts);
         }
 

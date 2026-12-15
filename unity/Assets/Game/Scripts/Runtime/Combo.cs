@@ -33,7 +33,7 @@ namespace Ashfall
         readonly CanvasGroup _group;
         readonly TextMeshProUGUI _num, _label, _bonus;
         readonly Image _timer;
-        float _left, _pop, _alpha;
+        float _left, _pop, _alpha, _compact;
         int _tier = -1, _lastShownCount = -1, _lastShownTier = -2;
 
         public ComboCounter(Transform root, float window = 2.6f, bool boostsFireRate = false)
@@ -91,7 +91,7 @@ namespace Ashfall
             return Mult;
         }
 
-        public void Tick(float dt, bool over)
+        public void Tick(float dt, bool over, bool compact = false)
         {
             if (Count > 0 && !over)
             {
@@ -123,7 +123,9 @@ namespace Ashfall
             _timer.color = _left < 0.8f ? Art.Red : col;
             _pop = Mathf.Max(0, _pop - dt * 5);
             float shake = _left < 0.8f ? Mathf.Sin(Time.time * 40) * 0.03f : 0;
-            _rt.localScale = Vector3.one * (1 + _pop * 0.18f);
+            _compact = Mathf.MoveTowards(_compact, compact ? 1f : 0f, dt * 5f);
+            _rt.localScale = Vector3.one * Mathf.Lerp(1 + _pop * 0.18f, 0.73f, _compact);
+            _bonus.enabled = _compact < 0.5f;
             _rt.localRotation = Quaternion.Euler(0, 0, 4 + shake * 60);
         }
     }
