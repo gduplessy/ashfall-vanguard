@@ -163,11 +163,23 @@ namespace Ashfall
         public static readonly Color Hairline = new Color(1, 1, 1, 0.1f);
 
         /// <summary>Small caps section label (e.g. "TROOP TYPE").</summary>
-        public static TextMeshProUGUI Label(Transform parent, string text, Color? c = null)
+        public static TextMeshProUGUI Label(Transform parent, string text, Color? c = null, float size = 20)
         {
-            var t = Txt(parent, text.ToUpperInvariant(), 20, c ?? new Color(0.6f, 0.63f, 0.66f), TextAlignmentOptions.Left, true, "label");
-            t.characterSpacing = 8;
+            var t = Txt(parent, text.ToUpperInvariant(), size, c ?? new Color(0.6f, 0.63f, 0.66f), TextAlignmentOptions.Left, true, "label");
+            t.characterSpacing = size > 22 ? 5 : 8;
             t.textWrappingMode = TextWrappingModes.NoWrap;
+            return t;
+        }
+
+        /// <summary>Bold text on a dark rounded plate sized to fit the text; keeps labels legible over busy art.</summary>
+        public static TextMeshProUGUI Plate(Transform parent, string text, float size, Color c, float ax, float ay, float x, float y, out Image bg, float padX = 22)
+        {
+            bg = Img(parent, Art.Rounded, new Color(0.03f, 0.03f, 0.04f, 0.84f), "plate");
+            var t = Txt(bg.transform, text, size, c, TextAlignmentOptions.Center, true);
+            t.textWrappingMode = TextWrappingModes.NoWrap;
+            t.rectTransform.Fill(padX, 0, padX, 0);
+            float w = t.GetPreferredValues(text).x + padX * 2;
+            bg.rectTransform.At(ax, ay, w, Mathf.Round(size * 1.6f), x, y);
             return t;
         }
 
