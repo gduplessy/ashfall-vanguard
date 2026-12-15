@@ -1746,6 +1746,8 @@ namespace Ashfall
             foreach (var c in _crates)
             {
                 if (c.Hp <= 0) continue;
+                // Once committed, steer across to focus the other upgrade. Incidental hits still count.
+                if (c.Reward == Reward.Weapon && !CombatTuning.CanFocusUpgrade(_squadX, c.Pos.x)) continue;
                 Vector2 p = (Vector2)c.T.position + new Vector2(0, 0.5f);
                 if (p.y > top || p.y < _squadY) continue;
                 float dx = Mathf.Abs(p.x - _squadX), dy = p.y - _squadY;

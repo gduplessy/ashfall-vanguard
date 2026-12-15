@@ -5,6 +5,18 @@ using NUnit.Framework;
 
 public class SimTests
 {
+    [TestCase(-1f)]
+    [TestCase(1f)]
+    public void SteeringSelectsUpgradeWithoutLockingOutTheCentre(float side)
+    {
+        float crate = side * 1.75f;
+        Assert.IsTrue(CombatTuning.CanFocusUpgrade(side * 2.8f, crate));
+        Assert.IsFalse(CombatTuning.CanFocusUpgrade(-side * 0.61f, crate));
+        Assert.IsTrue(CombatTuning.CanFocusUpgrade(-side * 0.6f, crate));
+        Assert.IsTrue(CombatTuning.CanFocusUpgrade(0f, crate));
+        Assert.IsTrue(CombatTuning.CanFocusUpgrade(-side * 2.8f, 0f));
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     public void RescueCrossingsMirrorWithoutPenalizingTheSafeGap(bool left)
