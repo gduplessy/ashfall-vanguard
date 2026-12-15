@@ -34,9 +34,11 @@ namespace Ashfall
             int next = Mathf.Min(s.cleared + 1, Campaign.LevelCount);
             var level = Campaign.Get(next);
             string sector = Campaign.SectorNames[(next - 1) / 5].ToUpperInvariant();
-            var mission = UI.Txt(root, complete ? "CAMPAIGN COMPLETE" : $"ZONE {next:00}    /    {sector}", 30,
-                Art.Orange, TextAlignmentOptions.Center, true);
+            var mission = UI.Txt(root, complete ? "CAMPAIGN COMPLETE" : $"ZONE {next:00}    /    {sector}", 32,
+                new Color(1f, 0.74f, 0.45f), TextAlignmentOptions.Center, true);
             mission.characterSpacing = 5;
+            // Outline keeps the orange kicker readable over the bright key art at phone scale.
+            mission.outlineWidth = 0.22f; mission.outlineColor = new Color32(0, 0, 0, 230);
             mission.rectTransform.HStretch(0, 46, 476);
             var place = UI.Title(root, complete ? "Endless Horde" : level.Name, 56, Color.white);
             place.rectTransform.HStretch(0, 78, 398, 36);
@@ -59,8 +61,9 @@ namespace Ashfall
             map.GetComponent<RectTransform>().At(0.5f, 0, 408, 96, -212, 100);
             var reset = UI.Btn(root, "New campaign", () => { Sfx.I.Play("ui"); ShowResetConfirm(root); }, UI.Style.Ghost, 27);
             reset.GetComponent<RectTransform>().At(0.5f, 0, 408, 96, 212, 100);
-            UI.Txt(root, $"from <b>punchDev Studios</b>     /     {s.cleared} of {Campaign.LevelCount} zones cleared", 24, Art.TextDim)
-                .rectTransform.HStretch(0, 42, 24);
+            var credit = UI.Txt(root, $"from <b>punchDev Studios</b>     /     {s.cleared} of {Campaign.LevelCount} zones cleared", 26, new Color(0.78f, 0.8f, 0.83f));
+            credit.rectTransform.HStretch(0, 42, 24);
+            credit.outlineWidth = 0.2f; credit.outlineColor = new Color32(0, 0, 0, 200);
         }
 
         static void ShowResetConfirm(RectTransform root)
@@ -290,7 +293,8 @@ namespace Ashfall
 
             var hit = UI.Img(content, Art.White, new Color(0, 0, 0, 0), $"node{lvl}"); hit.type = Image.Type.Simple;
             var rt = hit.rectTransform; rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0); rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.sizeDelta = new Vector2(Mathf.Max(bw, 150) + 20, bw + lift + 60); rt.anchoredPosition = pos + new Vector2(0, lift * 0.5f);
+            // Boss pins carry their name plate below the badge (not over it), so the tap area grows to cover it.
+            rt.sizeDelta = new Vector2(Mathf.Max(bw, 150) + 20, bw + lift + (boss ? 110 : 60)); rt.anchoredPosition = pos + new Vector2(0, lift * 0.5f);
 
             if (current)
             {
@@ -321,9 +325,10 @@ namespace Ashfall
                 var rib = UI.Img(frame.transform, Art.Rounded, Art.Red, "bossRibbon"); rib.rectTransform.At(0.5f, 1, 118, 40, 0, 14);
                 var rbd = UI.Img(rib.transform, Art.RoundedBorder, new Color(1, 0.8f, 0.7f, 0.6f), "border"); rbd.rectTransform.Fill();
                 var rt2 = UI.Txt(rib.transform, "BOSS", 26, Color.white, TextAlignmentOptions.Center, true); rt2.characterSpacing = 4; rt2.rectTransform.Fill();
-                var nb = UI.Img(frame.transform, Art.Circle, frameCol, "numBadge"); nb.type = Image.Type.Simple; nb.rectTransform.At(1, 0, 76, 76, 18, -18);
-                var nbf = UI.Img(nb.transform, Art.Circle, new Color(0.07f, 0.05f, 0.05f), "fill"); nbf.type = Image.Type.Simple; nbf.rectTransform.Fill(5, 5, 5, 5);
-                var bn = UI.Title(nb.transform, lvl.ToString(), 40, Color.white); bn.characterSpacing = 0; bn.rectTransform.Fill();
+                // Stage number on its own high-contrast medallion on the left flank: clear of the BOSS ribbon and the name plate.
+                var nb = UI.Img(frame.transform, Art.Circle, frameCol, "numBadge"); nb.type = Image.Type.Simple; nb.rectTransform.At(0, 0.5f, 84, 84, -30, 0);
+                var nbf = UI.Img(nb.transform, Art.Circle, new Color(0.07f, 0.05f, 0.05f), "fill"); nbf.type = Image.Type.Simple; nbf.rectTransform.Fill(6, 6, 6, 6);
+                var bn = UI.Title(nb.transform, lvl.ToString(), 46, Color.white); bn.characterSpacing = 0; bn.textWrappingMode = TextWrappingModes.NoWrap; bn.rectTransform.Fill();
             }
             else
             {
@@ -351,7 +356,8 @@ namespace Ashfall
 
             // Zone name on a dark plate just under the ground ring so it reads over the busy terrain at phone size.
             string nmText = boss && starStr != null ? def.Name + "  " + starStr : def.Name;
-            var nm = UI.Plate(hit.transform, nmText, 30, locked ? new Color(1, 1, 1, 0.6f) : Color.white, 0.5f, 0.5f, 0, gy - bw * 0.2f - 30, out var nmBg);
+            float nmY = boss ? by - bw * 0.5f - 36 : gy - bw * 0.2f - 30;
+            var nm = UI.Plate(hit.transform, nmText, 30, locked ? new Color(1, 1, 1, 0.6f) : Color.white, 0.5f, 0.5f, 0, nmY, out var nmBg);
             if (locked) nmBg.color = new Color(0.03f, 0.03f, 0.04f, 0.66f);
             else if (current) { var nb2 = UI.Img(nmBg.transform, Art.RoundedBorder, Art.Orange, "border"); nb2.rectTransform.Fill(); }
             if (!locked) UI.Clickable(hit, () => { Sfx.I.Play("ui"); ShowSheet(def); });
@@ -609,19 +615,26 @@ namespace Ashfall
                 border.color = selected ? Art.Orange : UI.Hairline;
                 card.rectTransform.At(0, 1, 470, 236, 30 + i % 2 * 490, -140 - i / 2 * 255);
                 UI.Pic(card.transform, Art.HeroPortrait(hero.Id)).rectTransform.At(0, 0.5f, 160, 208, 12);
-                void Line(string value, int offset, float size, Color color)
+                TextMeshProUGUI Line(string value, int offset, float size, Color color, float minSize = 20)
                 {
                     var label = UI.Txt(card.transform, value, size, color, TextAlignmentOptions.Left, true);
                     label.rectTransform.At(0, 1, 272, 44, 184, -offset);
-                    label.enableAutoSizing = true; label.fontSizeMin = 16; label.fontSizeMax = size;
+                    label.enableAutoSizing = true; label.fontSizeMin = minSize; label.fontSizeMax = size;
                     label.textWrappingMode = TextWrappingModes.NoWrap;
+                    return label;
                 }
-                Line(hero.Name, 18, 30, Color.white);
-                Line($"Lv {s.HeroLevel(hero.Id)}   /   {hero.UltName}", 66, 24, Art.TextDim);
-                Line(MarchModifiers.DescribePassive(hero, unit.Class), 110, 23, hero.Affinity == unit.Class ? UI.Good : Color.white);
+                // Same legible stack as the slot cards: name, the passive as a big stat line, then ult/level, affinity, action.
+                bool aff = hero.Affinity.HasValue && hero.Affinity.Value == unit.Class;
+                string passive = MarchModifiers.DescribePassive(hero, unit.Class);
+                int cut = passive.IndexOf(" · ");
+                Line(hero.Name, 12, 32, Color.white, 22);
+                var stat = Line(cut >= 0 ? passive.Substring(0, cut) : passive, 54, 38, aff ? UI.Good : new Color(0.92f, 0.93f, 0.95f), 26);
+                stat.outlineWidth = 0.15f; stat.outlineColor = new Color32(0, 0, 0, 220);
+                Line($"LV {s.HeroLevel(hero.Id)}  ·  {hero.UltName.ToUpperInvariant()}", 100, 25, new Color(1f, 0.69f, 0.44f));
+                Line(aff ? "AFFINITY +50%" : hero.Affinity.HasValue ? $"AFFINITY: {Art.ClassName(hero.Affinity.Value)}" : "", 136, 23, aff ? UI.Good : Art.TextDim, 18);
                 string action = owner < 0 ? "Assign" : selected ? "Assigned" :
                     (s.slots[slot].heroId == null ? "Move from " : "Swap with ") + SaveData.SlotNames[owner];
-                Line(action, 172, 26, Art.Orange);
+                Line(action.ToUpperInvariant(), 180, 26, Art.Orange);
                 UI.Clickable(card, () => Select(hero.Id));
             }
             var remove = UI.Btn(sheet.transform, "Unassign", () => Select(null), UI.Style.Ghost, 32);
