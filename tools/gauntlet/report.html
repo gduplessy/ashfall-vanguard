@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ashfall gauntlet</title>
+<meta name="claude:search" content="Live progress board for a gauntlet loop that improves a portrait mobile zombie battle game round by round. Shows each round's captured phone screenshots against the original baseline, and per-lane blind A/B verdicts against real shipped games. Dark ash-and-ember look, like a war-room build tracker.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#efe7dc,#14110e);--panel:light-dark(#e4d9ca,#1f1a15);--ink:light-dark(#1b1612,#efe6da);--dim:light-dark(#6b5d4f,#a8998a);--ember:light-dark(#c2410c,#ff8a2a);--win:light-dark(#2f7d4f,#5fd08a);--loss:light-dark(#b42318,#ff5a4a);--rule:light-dark(#cfc1ae,#2e2720)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:800;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,6vw,52px)}h2{font-size:30px;margin-bottom:12px}h3{font-size:22px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+header{background:linear-gradient(180deg,#000a,#0000),var(--panel);padding:28px 0 18px;border-bottom:3px solid var(--ember)}
+.sub{color:var(--dim);margin:8px 0 0;max-width:70ch}
+.stats{display:flex;flex-wrap:wrap;gap:10px 28px;margin-top:16px}
+.stats b{display:block;font:800 34px/1 "Barlow Condensed",sans-serif;color:var(--ember)}
+.stats span{color:var(--dim);font-size:14px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:18px 0 10px}
+button{font:600 15px Barlow,sans-serif;min-height:44px;padding:0 16px;border-radius:22px;border:1px solid var(--rule);background:var(--panel);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--ember);border-color:var(--ember);color:#160d05}
+button:focus-visible{outline:3px solid var(--ember);outline-offset:2px}
+.reel{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:12px}
+.shot{flex:0 0 clamp(150px,22vw,216px);scroll-snap-align:start;margin:0}
+.shot .ph{position:relative;aspect-ratio:1280/2856;border-radius:18px;overflow:hidden;background:#000;border:3px solid #2a241e;box-shadow:0 10px 30px #0006}
+.shot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.shot .tag{position:absolute;left:8px;top:8px;background:#000b;color:#fff;font:600 12px Barlow;padding:2px 8px;border-radius:10px}
+.shot figcaption{font-size:14px;color:var(--dim);margin-top:6px}
+.hint{color:var(--dim);font-size:14px}
+section{padding:34px 0;border-top:1px solid var(--rule)}
+.lanes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:16px}
+.lane{background:var(--panel);border-radius:14px;padding:18px}
+.chip{display:inline-block;font:600 13px Barlow;padding:2px 10px;border-radius:10px;margin-left:8px;vertical-align:middle;background:var(--rule)}
+.chip.won{background:var(--win);color:#06140b}
+.row{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3.2em;gap:8px;align-items:center;font-size:14px;margin:5px 0}
+.track{height:12px;background:var(--rule);border-radius:6px;overflow:hidden;display:flex}
+.track i{display:block;height:100%}
+.w{background:var(--win)}.l{background:var(--loss)}
+.gap{font-size:14px;color:var(--dim);margin:10px 0 0;border-left:3px solid var(--ember);padding-left:10px}
+.cl{margin:12px 0 0;font-size:15px}
+.empty{color:var(--dim);font-size:15px}
+footer{padding:28px 0 40px;color:var(--dim);font-size:14px}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<h1>Ashfall gauntlet</h1>
+<p class="sub">Each round, lane builders improve one part of the game, the integrator merges and captures the same phone frames, and fresh-context judges pick blind between our frame and a real shipped game in the genre. A lane is done only when ours wins every shot.</p>
+<div class="stats" id="stats"></div>
+</div></header>
+<main class="wrap">
+<div class="bar" id="rounds" role="group" aria-label="Round"></div>
+<p class="hint" id="hint">Press and hold a frame to see the original baseline.</p>
+<div class="reel" id="reel"></div>
+<section><h2>Lanes vs. the bar</h2><div class="lanes" id="lanes"></div></section>
+</main>
+<footer class="wrap" id="foot">Reference footage is used only on the build machine and is not published here.</footer>
+<script>
+{
+const D=/*DATA*/null;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nice=s=>s.replace('_',' ');
+const latest=D.rounds[D.rounds.length-1];
+let cur=latest;
+const won=D.lanes.filter(l=>l.status==='won').length;
+const lastHist=l=>l.hist[l.hist.length-1];
+let wins=0,tot=0;for(const l of D.lanes){const h=lastHist(l);if(h)for(const v of Object.values(h.shots)){wins+=v.w;tot+=v.n}}
+document.getElementById('stats').innerHTML=[
+ [D.round,'rounds judged'],[won+'/'+D.lanes.length,'lanes beat the bar'],[tot?Math.round(100*wins/tot)+'%':'–','latest blind win rate'],
+ [D.pending||'idle','now']].map(([b,s])=>`<div><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
+const rb=document.getElementById('rounds');
+function drawRounds(){rb.innerHTML=D.rounds.map(r=>`<button type="button" data-r="${esc(r)}" aria-pressed="${r===cur}">${r==='r000'?'Baseline':'Round '+(+r.slice(1))}</button>`).join('')}
+function drawReel(){
+ const ss=D.shots[cur]||[];
+ document.getElementById('reel').innerHTML=ss.map(s=>`<figure class="shot"><div class="ph" data-s="${esc(s)}"><img alt="${esc(nice(s))} in ${esc(cur)}" src="img/${esc(cur)}/${esc(s)}.jpg"><span class="tag">${esc(cur==='r000'?'baseline':cur)}</span></div><figcaption>${esc(nice(s))}</figcaption></figure>`).join('')||'<p class="empty">No frames yet.</p>';
+}
+rb.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;cur=b.dataset.r;drawRounds();drawReel()});
+const reel=document.getElementById('reel');
+function peek(ph,on){const img=ph.querySelector('img'),s=ph.dataset.s,t=ph.querySelector('.tag');if(!(D.shots.r000||[]).includes(s)||cur==='r000')return;img.src=`img/${on?'r000':cur}/${s}.jpg`;t.textContent=on?'baseline':cur}
+reel.addEventListener('pointerdown',e=>{const ph=e.target.closest('.ph');if(ph)peek(ph,true)});
+for(const ev of ['pointerup','pointerleave','pointercancel'])reel.addEventListener(ev,e=>{const ph=e.target.closest('.ph');if(ph)peek(ph,false)});
+document.getElementById('lanes').innerHTML=D.lanes.map(l=>{
+ const h=lastHist(l);
+ const rows=l.shots.map(s=>{const v=h&&h.shots[s];if(!v)return `<div class="row"><span>${esc(nice(s))}</span><div class="track"></div><span>–</span></div>`;
+  return `<div class="row"><span>${esc(nice(s))}</span><div class="track"><i class="w" style="width:${100*v.w/Math.max(1,v.n)}%"></i><i class="l" style="width:${100*(v.n-v.w)/Math.max(1,v.n)}%"></i></div><span>${v.w}/${v.n}</span></div>`}).join('');
+ const gap=h&&Object.values(h.shots).map(v=>v.gap).find(Boolean);
+ const note=!h?'Not judged yet.':h.compile?'Last change failed to compile and was reverted.':h.regressed?'Last change judged worse than before and reverted.':'';
+ return `<article class="lane"><h3>${esc(l.title)}<span class="chip ${l.status==='won'?'won':''}">${l.status==='won'?'beat the bar':'in the gauntlet'}</span></h3>
+ <div style="margin-top:12px">${rows}</div>
+ ${h&&h.changelog?`<p class="cl"><b>Round ${h.round}:</b> ${esc(h.changelog)}</p>`:''}
+ ${note?`<p class="empty">${esc(note)}</p>`:''}
+ ${gap?`<p class="gap">Judge's biggest gap: ${esc(gap)}</p>`:''}</article>`}).join('');
+drawRounds();drawReel();
+}
+</script>
+</body>
+</html>
