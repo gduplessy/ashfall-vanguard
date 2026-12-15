@@ -87,25 +87,37 @@ namespace Ashfall
             yield return end;
 
             bool fullRun = System.Environment.GetEnvironmentVariable("ASHFALL_FULL_RUN") == "1";
+            string route = System.Environment.GetEnvironmentVariable("ASHFALL_LANE_ROUTE");
+            bool mixed = route == "Mixed";
             foreach (int zone in new[] { 1, 5 })
             {
                 bool lane = zone == 1;
                 string mode = lane ? "lane" : "arena";
+                bool crossings = lane && (mixed || route == "Clean");
+                int clipFrames = crossings ? 540 : 450;
                 Random.InitState(20261213);
                 boot.ShowBattle(zone);
                 bool settled = false;
-                for (int i = 0; i < (fullRun ? 3600 : 450); i++)
+                for (int i = 0; i < (fullRun ? 3600 : clipFrames); i++)
                 {
                     float t = i / 30f;
                     Vector2 p = lane
                         ? new Vector2(t < 2f ? 0.5f - 0.19f * Mathf.Sin(Mathf.Clamp01((t - 0.2f) / 1.8f) * Mathf.PI) : 0.5f + 0.26f * Mathf.Sin((t - 2) * 1.15f), 0.29f + 0.04f * Mathf.Sin(t))
                         : new Vector2(Mathf.Lerp(0.25f, 0.58f, (t - 3.2f) * 1.5f), 0.30f);
+                    // Both traces share the first rescue. Mixed holds the left lane too
+                    // long at the second barrier, then blends back into the same drag.
+                    if (lane && mixed && t > 12.25f && t < 16f)
+                    {
+                        float commit = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(12.25f, 12.8f, t));
+                        float recover = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(14.76f, 16f, t));
+                        p.x = Mathf.Lerp(p.x, 0.32f, commit * (1f - recover));
+                    }
                     var state = new MouseState { position = new Vector2(p.x * frame.width, p.y * frame.height) };
-                    bool pressed = lane ? i >= 6 && i < (fullRun ? 3000 : 420) : i >= 96 && i < 118;
+                    bool pressed = lane ? i >= 6 && i < (fullRun ? 3000 : crossings ? clipFrames : 420) : i >= 96 && i < 118;
                     InputSystem.QueueStateEvent(mouse, state.WithButton(MouseButton.Left, pressed));
                     yield return end;
-                    if (i < 450) Snapshot(mode + i.ToString("D4"));
-                    if (!fullRun || i < 450 || i % 15 != 0) continue;
+                    if (i < clipFrames) Snapshot(mode + i.ToString("D4"));
+                    if (!fullRun || i < clipFrames || i % 15 != 0) continue;
                     if (i % 150 == 0) Snapshot("long-" + mode + "-" + i.ToString("D4"));
                     if (!Object.FindFirstObjectByType<ReportScreen>()) continue;
                     for (int j = 0; j < 15; j++) yield return end;
