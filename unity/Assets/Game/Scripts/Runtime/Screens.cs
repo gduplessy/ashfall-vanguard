@@ -167,11 +167,28 @@ namespace Ashfall
                 for (int k = 0; k < 5; k++) path.Add((CR(p0, p1, p2, p3, k / 5f), l));
             }
             path.Add((Pos(Campaign.LevelCount), Campaign.LevelCount));
-            for (int i = 0; i + 1 < path.Count; i++) Piece(path[i].p, path[i + 1].p, 86, new Color(0.04f, 0.04f, 0.05f, 0.85f), 1, "roadEdge");
-            for (int i = 0; i + 1 < path.Count; i++) Piece(path[i].p, path[i + 1].p, 64, new Color(0.17f, 0.16f, 0.15f, 0.95f), 1, "road");
-            for (int i = 0; i + 1 < path.Count; i += 2)
+            // Route is a thin march trail drawn ON the city (scale-matched to the art's own streets), not a flat road pasted over it:
+            // soft dark trench, solid lit line where you've marched, evenly spaced waypoint dots for the road ahead.
+            for (int i = 0; i + 1 < path.Count; i++) Piece(path[i].p, path[i + 1].p, 30, new Color(0f, 0f, 0f, 0.5f), 1, "trench");
+            for (int i = 0; i + 1 < path.Count; i++)
+                if (path[i].seg <= s.cleared) Piece(path[i].p, path[i + 1].p, 16, new Color(1f, 0.56f, 0.16f, 0.28f), 1, "trailGlow");
+            const float dotGap = 34f;
+            float carry = 0f;
+            var aheadDot = new Color(0.92f, 0.9f, 0.86f, 0.62f);
+            for (int i = 0; i + 1 < path.Count; i++)
             {
-                Piece(path[i].p, path[i + 1].p, 8, path[i].seg <= s.cleared ? Art.Orange : new Color(1, 1, 1, 0.4f), 0.6f, "dash");
+                Vector2 a = path[i].p, b = path[i + 1].p;
+                float len = (b - a).magnitude;
+                if (path[i].seg <= s.cleared) { Piece(a, b, 9, Art.Orange, 1, "trail"); carry = 0f; continue; }
+                float d = carry;
+                while (d < len)
+                {
+                    var dot = UI.Img(content, Art.Dot, aheadDot, "wp"); dot.type = Image.Type.Simple;
+                    var dr = dot.rectTransform; dr.anchorMin = dr.anchorMax = new Vector2(0.5f, 0); dr.pivot = new Vector2(0.5f, 0.5f);
+                    dr.sizeDelta = new Vector2(17, 17); dr.anchoredPosition = Vector2.Lerp(a, b, d / Mathf.Max(0.001f, len));
+                    d += dotGap;
+                }
+                carry = d - len;
             }
 
             // Sector headers sit ABOVE the road so the route never cuts through their names.
@@ -191,7 +208,7 @@ namespace Ashfall
             scroll.verticalNormalizedPosition = target;
 
             // ---- Top bar: back, title, current sector, troop tier ----
-            var bar = UI.Panel(root, new Color(0.04f, 0.045f, 0.05f, 0.9f), out var barBorder); bar.rectTransform.HStretch(1, 150, -16, 20);
+            var bar = UI.Panel(root, new Color(0.04f, 0.045f, 0.05f, 0.96f), out var barBorder); bar.rectTransform.HStretch(1, 150, -16, 20);
             barBorder.color = new Color(1, 1, 1, 0.14f);
             var back = UI.Btn(bar.transform, "<", () => { Sfx.I.Play("ui"); GameBoot.I.ShowMenu(); }, UI.Style.Ghost, 56);
             back.GetComponent<RectTransform>().At(0, 0.5f, 122, 122, 14, 0);
@@ -214,7 +231,7 @@ namespace Ashfall
             FrontendEntry.Play(bar, 0f, 60f, 0.36f);
 
             // ---- Resource strip: troop reserves + scrap, icon + big number ----
-            var strip = UI.Panel(root, new Color(0.03f, 0.035f, 0.04f, 0.86f), out var stripBorder); strip.rectTransform.HStretch(1, 104, -176, 20);
+            var strip = UI.Panel(root, new Color(0.03f, 0.035f, 0.04f, 0.95f), out var stripBorder); strip.rectTransform.HStretch(1, 104, -176, 20);
             stripBorder.color = new Color(1, 1, 1, 0.08f);
             float cellW = (1040f - 24f) / 4f;
             for (int i = 0; i < 4; i++)
@@ -269,41 +286,84 @@ namespace Ashfall
             var s = SaveData.Current;
             var def = Campaign.Get(lvl);
             bool cleared = lvl <= s.cleared, current = lvl == s.cleared + 1, locked = !s.IsDevUnlocked && lvl > s.cleared + 1;
-            float size = def.IsBoss ? 220 : current ? 170 : 150;
-            var ring = UI.Img(content, Art.Circle, locked ? new Color(0.15f, 0.15f, 0.17f, 0.95f) : cleared ? new Color(0.1f, 0.3f, 0.3f, 0.95f) : new Color(0.25f, 0.12f, 0.03f, 0.95f), $"node{lvl}");
-            var rt = ring.rectTransform; rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0); rt.sizeDelta = new Vector2(size, size); rt.anchoredPosition = pos;
-            var edge = UI.Img(ring.transform, Art.Ring, locked ? new Color(1, 1, 1, 0.25f) : cleared ? Art.Teal : Art.Orange, "edge");
-            edge.rectTransform.Fill(-6, -6, -6, -6);
-            if (current) { var g = UI.Img(ring.transform, Art.Glow, Art.Orange, "glow"); g.rectTransform.Fill(-60, -60, -60, -60); g.gameObject.AddComponent<Pulse>(); g.transform.SetAsFirstSibling(); }
-            if (def.IsBoss)
+            bool boss = def.IsBoss;
+            // A stage is a map pin standing on the city: flattened ground ring (matches the art's oblique camera) + stem + badge with a big number.
+            float bw = boss ? 176 : current ? 136 : 120;
+            float lift = boss ? 14 : 54;
+            float gy = -lift * 0.5f, by = lift * 0.5f;
+            Color frameCol = boss && !cleared ? (locked ? new Color(0.55f, 0.2f, 0.18f) : Art.Red)
+                : cleared ? Art.Teal : current ? new Color(1f, 0.86f, 0.6f) : locked ? new Color(0.42f, 0.44f, 0.48f) : Art.Orange;
+            Color fillCol = boss ? new Color(0.12f, 0.035f, 0.03f, 0.97f)
+                : current ? Art.Orange : cleared ? new Color(0.04f, 0.17f, 0.18f, 0.97f) : locked ? new Color(0.09f, 0.09f, 0.11f, 0.95f) : new Color(0.2f, 0.1f, 0.03f, 0.96f);
+            Color numCol = current && !boss ? new Color(0.08f, 0.05f, 0.02f) : locked ? new Color(0.8f, 0.82f, 0.85f) : Color.white;
+
+            var hit = UI.Img(content, Art.White, new Color(0, 0, 0, 0), $"node{lvl}"); hit.type = Image.Type.Simple;
+            var rt = hit.rectTransform; rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0); rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = new Vector2(Mathf.Max(bw, 150) + 20, bw + lift + 60); rt.anchoredPosition = pos + new Vector2(0, lift * 0.5f);
+
+            if (current)
+            {
+                var g = UI.Img(hit.transform, Art.Glow, Art.Orange, "glow"); g.type = Image.Type.Simple;
+                g.rectTransform.At(0.5f, 0.5f, bw * 2.1f, bw * 0.95f, 0, gy); g.gameObject.AddComponent<Pulse>();
+            }
+            var gShadow = UI.Img(hit.transform, Art.Shadow, Color.white, "groundShadow"); gShadow.type = Image.Type.Simple;
+            gShadow.rectTransform.At(0.5f, 0.5f, bw * 1.4f, bw * 0.52f, 0, gy);
+            var gRing = UI.Img(hit.transform, Art.Ring, new Color(frameCol.r, frameCol.g, frameCol.b, locked ? 0.55f : 0.95f), "groundRing"); gRing.type = Image.Type.Simple;
+            gRing.rectTransform.At(0.5f, 0.5f, bw * 1.12f, bw * 0.42f, 0, gy);
+            var stem = UI.Img(hit.transform, Art.White, new Color(frameCol.r, frameCol.g, frameCol.b, 0.85f), "stem"); stem.type = Image.Type.Simple;
+            stem.rectTransform.At(0.5f, 0.5f, 6, lift, 0, 0);
+            var tip = UI.Img(hit.transform, Art.White, frameCol, "tip"); tip.type = Image.Type.Simple;
+            tip.rectTransform.At(0.5f, 0.5f, 30, 30, 0, by - bw * 0.5f - 2); tip.rectTransform.localRotation = Quaternion.Euler(0, 0, 45);
+
+            var frame = UI.Img(hit.transform, Art.Rounded, frameCol, "badge");
+            frame.rectTransform.At(0.5f, 0.5f, bw, bw, 0, by);
+            var fill = UI.Img(frame.transform, Art.Rounded, fillCol, "fill"); fill.rectTransform.Fill(6, 6, 6, 6);
+            var shine = UI.Img(fill.transform, Art.Gradient, new Color(1, 1, 1, current && !boss ? 0.22f : 0.1f), "shine"); shine.type = Image.Type.Simple; shine.rectTransform.Fill();
+
+            if (boss)
             {
                 var bSpr = Art.BossSprite(def.Enemy[0].UnitId, out var bTint);
-                var boss = UI.Pic(ring.transform, bSpr, "boss");
-                boss.rectTransform.Fill(14, 14, 14, 14);
-                boss.color = locked ? new Color(0.25f, 0.25f, 0.25f) : bTint;
+                var pic = UI.Pic(fill.transform, bSpr, "boss");
+                pic.rectTransform.Fill(8, 8, 8, 8);
+                // Locked bosses stay menacing (deep red shade) instead of a washed-out grey "disabled" look.
+                pic.color = locked ? new Color(bTint.r * 0.55f, bTint.g * 0.32f, bTint.b * 0.3f, 1f) : bTint;
+                var rib = UI.Img(frame.transform, Art.Rounded, Art.Red, "bossRibbon"); rib.rectTransform.At(0.5f, 1, 118, 40, 0, 14);
+                var rbd = UI.Img(rib.transform, Art.RoundedBorder, new Color(1, 0.8f, 0.7f, 0.6f), "border"); rbd.rectTransform.Fill();
+                var rt2 = UI.Txt(rib.transform, "BOSS", 26, Color.white, TextAlignmentOptions.Center, true); rt2.characterSpacing = 4; rt2.rectTransform.Fill();
+                var nb = UI.Img(frame.transform, Art.Circle, frameCol, "numBadge"); nb.type = Image.Type.Simple; nb.rectTransform.At(1, 0, 76, 76, 18, -18);
+                var nbf = UI.Img(nb.transform, Art.Circle, new Color(0.07f, 0.05f, 0.05f), "fill"); nbf.type = Image.Type.Simple; nbf.rectTransform.Fill(5, 5, 5, 5);
+                var bn = UI.Title(nb.transform, lvl.ToString(), 40, Color.white); bn.characterSpacing = 0; bn.rectTransform.Fill();
             }
             else
             {
-                var n = UI.Title(ring.transform, lvl.ToString(), 64, locked ? new Color(1, 1, 1, 0.35f) : Color.white);
-                n.rectTransform.Fill();
+                var n = UI.Title(frame.transform, lvl.ToString(), current ? 84 : 72, numCol);
+                n.characterSpacing = 0; n.textWrappingMode = TextWrappingModes.NoWrap; n.rectTransform.Fill(0, 2, 0, 0);
+                if (current) n.outlineWidth = 0.08f;
             }
-            // Zone name on a dark plate so it reads over the busy terrain at phone size.
-            var nm = UI.Plate(ring.transform, (def.IsBoss ? "<color=#ff6a50>BOSS</color>  " : "") + def.Name, 32,
-                locked ? new Color(1, 1, 1, 0.55f) : Color.white, 0.5f, 0, 0, -60, out var nmBg);
-            if (locked) nmBg.color = new Color(0.03f, 0.03f, 0.04f, 0.6f);
-            else if (current) { var nb = UI.Img(nmBg.transform, Art.RoundedBorder, Art.Orange, "border"); nb.rectTransform.Fill(); }
+
+            string starStr = null;
             if (cleared)
             {
                 var rec = s.GetRecord(lvl);
                 bool stars = rec != null && rec.stars > 0;
-                string starStr = stars
+                starStr = stars
                     ? $"<color=#ffd24d>{new string('★', rec.stars)}</color><color=#555a60>{new string('☆', 3 - rec.stars)}</color>"
-                    : "CLEARED";
-                var ck = UI.Txt(ring.transform, starStr, stars ? 36 : 26, Art.Teal, TextAlignmentOptions.Center, true);
-                ck.rectTransform.At(0.5f, 1, 240, 42, 0, 38);
-                ck.outlineWidth = 0.2f; ck.outlineColor = new Color32(0, 0, 0, 255);
+                    : "<color=#43dbd6>CLEARED</color>";
+                if (!boss) UI.Plate(frame.transform, starStr, 28, Color.white, 0.5f, 1, 0, 24, out _, 14);
             }
-            if (!locked) UI.Clickable(ring, () => { Sfx.I.Play("ui"); ShowSheet(def); });
+            else if (current && !boss)
+            {
+                var nx = UI.Plate(frame.transform, "NEXT", 24, Art.Orange, 0.5f, 1, 0, 22, out var nxBg, 16);
+                nx.characterSpacing = 4;
+                var nxb = UI.Img(nxBg.transform, Art.RoundedBorder, Art.Orange, "border"); nxb.rectTransform.Fill();
+            }
+
+            // Zone name on a dark plate just under the ground ring so it reads over the busy terrain at phone size.
+            string nmText = boss && starStr != null ? def.Name + "  " + starStr : def.Name;
+            var nm = UI.Plate(hit.transform, nmText, 30, locked ? new Color(1, 1, 1, 0.6f) : Color.white, 0.5f, 0.5f, 0, gy - bw * 0.2f - 30, out var nmBg);
+            if (locked) nmBg.color = new Color(0.03f, 0.03f, 0.04f, 0.66f);
+            else if (current) { var nb2 = UI.Img(nmBg.transform, Art.RoundedBorder, Art.Orange, "border"); nb2.rectTransform.Fill(); }
+            if (!locked) UI.Clickable(hit, () => { Sfx.I.Play("ui"); ShowSheet(def); });
         }
 
         void ShowSheet(LevelDef def)
@@ -533,14 +593,21 @@ namespace Ashfall
 
             // Hero (tap to cycle)
             var heroFrame = UI.Panel(card.transform, UI.Chip, out var heroBorder); heroFrame.rectTransform.At(0, 1, 256, 440, 24, -64);
-            var heroPic = UI.Pic(heroFrame.transform, null, "hero"); heroPic.preserveAspect = false; heroPic.rectTransform.At(0.5f, 1, 240, 300, 0, -8);
-            var heroEmpty = UI.Txt(heroFrame.transform, "+\n<size=40%>ASSIGN\nHERO</size>", 72, new Color(1, 1, 1, 0.35f), TextAlignmentOptions.Center, true); heroEmpty.rectTransform.At(0.5f, 1, 240, 300, 0, -8);
-            var heroName = UI.Txt(heroFrame.transform, "", 30, Color.white, TextAlignmentOptions.Center, true); heroName.rectTransform.At(0.5f, 0, 244, 36, 0, 84);
-            heroName.textWrappingMode = TextWrappingModes.NoWrap; heroName.enableAutoSizing = true; heroName.fontSizeMin = 20; heroName.fontSizeMax = 30;
-            var heroSub = UI.Txt(heroFrame.transform, "", 24, new Color(1f, 0.69f, 0.44f), TextAlignmentOptions.Center, true); heroSub.rectTransform.At(0.5f, 0, 244, 30, 0, 52);
-            heroSub.textWrappingMode = TextWrappingModes.NoWrap; heroSub.enableAutoSizing = true; heroSub.fontSizeMin = 16; heroSub.fontSizeMax = 24;
-            var heroPassive = UI.Txt(heroFrame.transform, "", 22, Art.TextDim, TextAlignmentOptions.Center, true); heroPassive.rectTransform.At(0.5f, 0, 244, 30, 0, 16);
-            heroPassive.textWrappingMode = TextWrappingModes.NoWrap; heroPassive.enableAutoSizing = true; heroPassive.fontSizeMin = 15; heroPassive.fontSizeMax = 22;
+            // Portrait on top, then a legible stack: name, ult, and the passive bonus as a big stat line (not squeezed fine print).
+            var heroPic = UI.Pic(heroFrame.transform, null, "hero"); heroPic.preserveAspect = false; heroPic.rectTransform.At(0.5f, 1, 240, 262, 0, -8);
+            var heroEmpty = UI.Txt(heroFrame.transform, "+\n<size=40%>ASSIGN\nHERO</size>", 72, new Color(1, 1, 1, 0.35f), TextAlignmentOptions.Center, true); heroEmpty.rectTransform.At(0.5f, 1, 240, 262, 0, -8);
+            var lvBg = UI.Img(heroFrame.transform, Art.Rounded, new Color(0.03f, 0.03f, 0.04f, 0.86f), "lvBadge"); lvBg.rectTransform.At(0, 1, 92, 40, 14, -16);
+            var lvBd = UI.Img(lvBg.transform, Art.RoundedBorder, new Color(1f, 0.56f, 0.16f, 0.7f), "border"); lvBd.rectTransform.Fill();
+            var heroLv = UI.Txt(lvBg.transform, "", 26, new Color(1f, 0.78f, 0.5f), TextAlignmentOptions.Center, true); heroLv.rectTransform.Fill(); heroLv.textWrappingMode = TextWrappingModes.NoWrap;
+            var heroName = UI.Txt(heroFrame.transform, "", 32, Color.white, TextAlignmentOptions.Center, true); heroName.rectTransform.At(0.5f, 1, 244, 38, 0, -274);
+            heroName.textWrappingMode = TextWrappingModes.NoWrap; heroName.enableAutoSizing = true; heroName.fontSizeMin = 24; heroName.fontSizeMax = 32;
+            var heroSub = UI.Txt(heroFrame.transform, "", 27, new Color(1f, 0.69f, 0.44f), TextAlignmentOptions.Center, true); heroSub.rectTransform.At(0.5f, 1, 244, 34, 0, -312);
+            heroSub.textWrappingMode = TextWrappingModes.NoWrap; heroSub.enableAutoSizing = true; heroSub.fontSizeMin = 21; heroSub.fontSizeMax = 27; heroSub.characterSpacing = 1;
+            var heroPassive = UI.Txt(heroFrame.transform, "", 36, UI.Good, TextAlignmentOptions.Center, true); heroPassive.rectTransform.At(0.5f, 1, 244, 44, 0, -346);
+            heroPassive.textWrappingMode = TextWrappingModes.NoWrap; heroPassive.enableAutoSizing = true; heroPassive.fontSizeMin = 26; heroPassive.fontSizeMax = 36;
+            heroPassive.outlineWidth = 0.15f; heroPassive.outlineColor = new Color32(0, 0, 0, 220);
+            var heroAff = UI.Txt(heroFrame.transform, "", 23, Art.TextDim, TextAlignmentOptions.Center, true); heroAff.rectTransform.At(0.5f, 1, 244, 30, 0, -392);
+            heroAff.textWrappingMode = TextWrappingModes.NoWrap; heroAff.enableAutoSizing = true; heroAff.fontSizeMin = 19; heroAff.fontSizeMax = 23;
             UI.Clickable(heroFrame, () =>
             {
                 var opts = new List<string> { null };
@@ -600,15 +667,22 @@ namespace Ashfall
                 heroName.text = hasHero ? Db.Heroes[sl.heroId].Name : "No hero";
                 heroName.color = hasHero ? Color.white : new Color(1, 1, 1, 0.4f);
                 var u = Db.Units[sl.unitId];
-                heroSub.text = hasHero ? $"LV {s.HeroLevel(sl.heroId)} · {Db.Heroes[sl.heroId].UltName.ToUpperInvariant()}" : "TAP TO ASSIGN";
+                heroSub.text = hasHero ? Db.Heroes[sl.heroId].UltName.ToUpperInvariant() : "TAP TO ASSIGN";
+                lvBg.gameObject.SetActive(hasHero);
                 if (hasHero)
                 {
                     var hDef = Db.Heroes[sl.heroId];
+                    heroLv.text = $"LV {s.HeroLevel(sl.heroId)}";
                     bool aff = hDef.Affinity.HasValue && hDef.Affinity.Value == u.Class;
-                    heroPassive.text = MarchModifiers.DescribePassive(hDef, u.Class);
-                    heroPassive.color = aff ? UI.Good : Art.TextDim;
+                    string desc = MarchModifiers.DescribePassive(hDef, u.Class);
+                    int cut = desc.IndexOf(" · ");
+                    heroPassive.text = cut >= 0 ? desc.Substring(0, cut) : desc;
+                    heroPassive.color = aff ? UI.Good : new Color(0.92f, 0.93f, 0.95f);
+                    heroAff.text = aff ? "AFFINITY +50%"
+                        : hDef.Affinity.HasValue ? $"AFFINITY: {Art.ClassName(hDef.Affinity.Value)}" : "";
+                    heroAff.color = aff ? UI.Good : Art.TextDim;
                 }
-                else { heroPassive.text = ""; }
+                else { heroPassive.text = ""; heroAff.text = ""; }
                 heroBorder.color = hasHero ? new Color(1f, 0.56f, 0.16f, 0.5f) : UI.Hairline;
                 foreach (var kv in types)
                 {
