@@ -31,6 +31,14 @@ Both routes record 540 lane frames (18 seconds) and 450 arena frames (15 seconds
 - **Mixed** holds left through the second roadblock in Zone 1. Look for a single loss on contact. Armor reduces the cost and an active shield absorbs it. Steering back across a resolved row must never charge a second loss.
 - Check the four-second Frenzy or Shield choice after the second crossing. Shots should pass through the gate without charging it or pulling aim off enemies.
 
+Both of these Windows preview frames show Zone 1 at 14 seconds. Check the side of the ejected figures, the count below the formation and the second crate.
+
+| Clean · 52 → 58 | Mixed · 52 → 50 |
+| --- | --- |
+| <img src="media/crossing-clean.jpg" width="240" alt="The squad crossed right, gained six troops and opened the bonus crate."> | <img src="media/crossing-mixed.jpg" width="240" alt="The squad hit the barricade on the left, lost two troops and can still cross for the bonus crate."> |
+
+A same-tier crate should advertise the 20% damage bonus as soon as the first upgrade is equipped. On the mixed route, check that returning toward the centre brings the opposite crate into focus. Direct hits and area effects can still open a crate without targeting it.
+
 Compare the same route across builds. For example, with an earlier recording named `mixed00`, isolate seconds 10–18 using the following command.
 
 ```powershell
