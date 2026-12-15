@@ -90,7 +90,7 @@ namespace Ashfall
             }
         }
         class Barrel { public Transform T; public SpriteRenderer Sr; public float Hp, MaxHp, Flash; public bool Detonated; public Color BaseTint = Color.white; }
-        class Crate { public Transform T; public SpriteRenderer Sr; public TextMeshPro Label; public Vector2 Pos; public float Hp, MaxHp; public Reward Reward; public int WeaponIndex = -1; public float Flash; }
+        class Crate { public Transform T; public SpriteRenderer Sr, Icon; public TextMeshPro Label, Upgrade; public Vector2 Pos; public float Hp, MaxHp; public Reward Reward; public int WeaponIndex = -1; public float Flash; }
         class GateHalf
         {
             public SpriteRenderer Panel, Frame, Threshold;
@@ -655,6 +655,9 @@ namespace Ashfall
                 wTag.text = Weapons[weaponIndex].Name.ToUpperInvariant();
                 wTag.gameObject.AddComponent<Follow>().Init(go.transform, new Vector3(0, 2.55f, 0), bob: true);
                 wTag.transform.SetParent(go.transform, true);
+                c.Upgrade = wTag;
+                c.Icon = ic;
+                RefreshUpgrade(c);
             }
             c.Label = new GameObject("hp").AddComponent<TextMeshPro>();
             c.Label.transform.SetParent(_world, false);
@@ -2022,6 +2025,16 @@ namespace Ashfall
             h.Text.transform.localScale = Vector3.one * 1.12f;
         }
 
+        void RefreshUpgrade(Crate c)
+        {
+            if (!c.Upgrade || _weapon == 0 || Weapons[c.WeaponIndex].Tier > Weapons[_weapon].Tier) return;
+            // A second crate of the same tier grants damage instead of replacing the loadout.
+            c.Upgrade.text = "+20% DMG";
+            c.Upgrade.color = RewardInfo[Reward.Weapon].col;
+            c.Upgrade.GetComponent<Follow>().Init(c.T, new Vector3(0, 1.8f, 0), bob: true);
+            c.Icon.gameObject.SetActive(false);
+        }
+
         void ApplyReward(Reward r, Vector2 pos, int weaponIndex = -1)
         {
             string txt = RewardInfo[r].label;
@@ -2032,6 +2045,7 @@ namespace Ashfall
                     if (Weapons[target].Tier > Weapons[_weapon].Tier || _weapon == 0)
                     {
                         _weapon = target;
+                        foreach (var crate in _crates) if (crate.Hp > 0) RefreshUpgrade(crate);
                         txt = Weapons[_weapon].Name.ToUpperInvariant() + "!";
                         _weaponIcon.rectTransform.localScale = Vector3.one * 1.35f;
                     }
@@ -2049,7 +2063,14 @@ namespace Ashfall
                 case Reward.Energy: _ultBar?.AddEnergy(50); break;
             }
             // Long pickup names need the width of the road, even at the outer crate.
-            Fx.I.Number(new Vector2(0, Mathf.Min(5.6f, pos.y + 1.5f)), txt, RewardInfo[r].col, 1.04f);
+            float rewardY = Mathf.Min(5.6f, pos.y + 1.5f);
+            foreach (var gate in _gates)
+            {
+                if (gate.Used || Mathf.Abs(rewardY - gate.T.position.y) > 1.6f) continue;
+                // Separate the rising reward from the descending choice before their paths cross.
+                if (gate.T.position.y < 4f) rewardY = gate.T.position.y + 1.6f;
+            }
+            Fx.I.Number(new Vector2(0, rewardY), txt, RewardInfo[r].col, 1.04f);
             Sfx.I.Play("ult", 0.4f, 0.1f);
         }
 
