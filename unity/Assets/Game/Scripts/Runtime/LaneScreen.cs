@@ -872,6 +872,7 @@ namespace Ashfall
             g.L = MakeHalf(go.transform, -RoadHalf, 0, a.Item1, a.Item2);
             g.R = MakeHalf(go.transform, 0, RoadHalf, b.Item1, b.Item2);
             g.Posts = AddGatePosts(go.transform, Art.Get("prop_gate_post"));
+            if (support && g.Posts) g.Posts.localScale = new Vector3(1f, 0.73f, 1f);
             _gates.Add(g);
         }
 
@@ -922,10 +923,12 @@ namespace Ashfall
 
         GateHalf MakeHalf(Transform parent, float x0, float x1, char op, int value)
         {
+            // Support labels fit on a shorter panel. Keep the lettering at full scale.
+            float height = op == 'F' || op == 'S' ? 0.98f : 1.38f;
             var h = new GateHalf { Op = op, Value = value, X0 = x0, X1 = x1 };
             var p = new GameObject("panel").AddComponent<SpriteRenderer>();
             p.transform.SetParent(parent, false);
-            p.sprite = Art.Rounded; p.drawMode = SpriteDrawMode.Sliced; p.size = new Vector2(x1 - x0 - 0.13f, 1.38f);
+            p.sprite = Art.Rounded; p.drawMode = SpriteDrawMode.Sliced; p.size = new Vector2(x1 - x0 - 0.13f, height);
             p.sharedMaterial = Art.Unlit; p.sortingOrder = 30100;
             p.transform.localPosition = new Vector3((x0 + x1) / 2, 0, 0);
             h.Panel = p;
@@ -937,7 +940,7 @@ namespace Ashfall
             var line = new GameObject("threshold").AddComponent<SpriteRenderer>();
             line.transform.SetParent(p.transform, false);
             line.transform.localScale = new Vector3(x1 - x0 - 0.25f, 0.13f, 1);
-            line.transform.localPosition = new Vector3(0, -0.8f, 0);
+            line.transform.localPosition = new Vector3(0, -height * 0.5f - 0.11f, 0);
             line.sprite = Art.Streak; line.sharedMaterial = Art.AdditiveHot;
             line.sortingOrder = 30101;
             h.Threshold = line;
