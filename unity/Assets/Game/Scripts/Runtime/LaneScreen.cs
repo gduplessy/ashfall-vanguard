@@ -155,6 +155,7 @@ namespace Ashfall
         float _soldiers, _startSoldiers, _peak;
         float _nextCritLabel, _lossWindow;
         int _pendingLoss;
+        Vector2? _roadblockLossAt;
         int _countChange;
         SpriteRenderer _squadRim, _countPill, _countEdge, _countIcon;
         readonly SpriteRenderer[] _turnTrails = new SpriteRenderer[2];
@@ -834,6 +835,7 @@ namespace Ashfall
                     LoseSoldiers(-change, at);
                     _roadblockLosses = before - VisibleFigures;
                     _roadblockEdge = at + Vector2.right * (Mathf.Sign(edge) * CombatTuning.RoadblockWidth * 0.5f);
+                    if (_roadblockLosses > 0) _roadblockLossAt = _roadblockEdge + Vector2.up * 0.45f;
                     Fx.I.Sparks(at, 14, Art.Orange);
                     CameraRig.I.Shake(0.12f);
                 }
@@ -1038,7 +1040,8 @@ namespace Ashfall
             {
                 // Keep the centre free for gate rewards when several enemies hit together.
                 float side = _squadX > 0 ? -1f : 1f;
-                var lossAt = SquadPos + new Vector2(side * (CrowdRadius + 0.25f), 0.7f);
+                var lossAt = _roadblockLossAt ?? (SquadPos + new Vector2(side * (CrowdRadius + 0.25f), 0.7f));
+                _roadblockLossAt = null;
                 Fx.I.Number(lossAt, $"-{_pendingLoss}", Art.Red, 0.88f);
                 _pendingLoss = 0;
             }
