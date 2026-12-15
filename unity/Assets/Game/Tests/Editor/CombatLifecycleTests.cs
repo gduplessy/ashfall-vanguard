@@ -57,6 +57,7 @@ namespace Ashfall.Tests
                 FieldInfo Field(string name) => typeof(LaneScreen).GetField(name, flags);
                 var figures = (System.Collections.Generic.List<SpriteRenderer>)Field("_figs").GetValue(screen);
                 var lights = (SpriteRenderer[])Field("_shoulderLights").GetValue(screen);
+                var order = (int[])Field("_figureAtRank").GetValue(screen);
                 var x = new[] { 3f, -3f, 2f, -2f, 1f, -1f, 0f };
                 foreach (float px in x)
                 {
@@ -65,6 +66,7 @@ namespace Ashfall.Tests
                     figure.transform.position = new Vector3(px, 0f);
                     var light = new GameObject("light").AddComponent<SpriteRenderer>();
                     light.transform.SetParent(figure.transform, false);
+                    order[figures.Count] = figures.Count;
                     lights[figures.Count] = light;
                     figures.Add(figure);
                 }
@@ -75,13 +77,14 @@ namespace Ashfall.Tests
                 Field("_roadblockLosses").SetValue(screen, 2);
                 typeof(LaneScreen).GetMethod("OpenFlank", flags).Invoke(screen, new object[] { x.Length, x.Length - lost });
 
-                CollectionAssert.AreEquivalent(original, figures);
+                CollectionAssert.AreEqual(original, figures);
+                CollectionAssert.AreEquivalent(new[] { 0, 1, 2, 3, 4, 5, 6 }, new System.ArraySegment<int>(order, 0, x.Length));
                 Assert.AreEqual(0, Field("_roadblockLosses").GetValue(screen));
                 for (int i = 0; i < x.Length; i++)
                 {
                     Assert.AreSame(figures[i].transform, lights[i].transform.parent);
-                    if (lost == 0) Assert.AreSame(original[i], figures[i]);
-                    else Assert.AreEqual(i >= x.Length - lost, side * figures[i].transform.position.x >= 2f);
+                    if (lost == 0) Assert.AreEqual(i, order[i]);
+                    else Assert.AreEqual(i >= x.Length - lost, side * figures[order[i]].transform.position.x >= 2f);
                 }
             }
             finally { Object.DestroyImmediate(root); }
