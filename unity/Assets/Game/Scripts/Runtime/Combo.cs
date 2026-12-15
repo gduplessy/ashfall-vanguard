@@ -45,6 +45,11 @@ namespace Ashfall
             UI.SubCanvas(_rt, raycast: false);
             _group = box.GetComponent<CanvasGroup>(); _group.alpha = 0; _group.blocksRaycasts = false;
 
+            // Soft dark backplate keeps the streak legible over world damage numbers and bright VFX.
+            var plate = UI.Img(_rt, Art.Glow, new Color(0, 0, 0, 0.6f), "plate");
+            plate.type = Image.Type.Simple;
+            plate.rectTransform.At(0, 0.5f, 460, 260, -70, 0);
+
             _num = UI.Txt(_rt, "", 104, Color.white, TextAlignmentOptions.Left, true);
             _num.rectTransform.At(0, 1, 320, 110, 0, 0); _num.rectTransform.pivot = new Vector2(0, 1);
             _num.fontStyle = FontStyles.Bold | FontStyles.Italic;
