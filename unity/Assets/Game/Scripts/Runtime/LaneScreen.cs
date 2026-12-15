@@ -77,6 +77,8 @@ namespace Ashfall
             public string Kind; public Transform T; public SpriteRenderer Sr, Shadow, Aura; public Vector2 Pos;
             public float Hp, MaxHp, Walk, Weight, Radius, Height, Phase, Flash, SpitT;
             public bool Boss, Elite, LeapStarted, Dying, Flanking; public float BossState, DeathT, DeathDir, DeathDist; public Color BaseTint = Color.white;
+            public void SetBacklight(float curb) => Shadow.color = new Color(1f, 0.09f, 0.04f, 0.22f + 0.16f * curb);
+
             public void ResetForPool()
             {
                 Kind = null; Hp = MaxHp = Walk = Weight = Radius = Height = Phase = Flash = SpitT = BossState = DeathT = DeathDir = DeathDist = 0f;
@@ -361,7 +363,15 @@ namespace Ashfall
                         _script.Add((at, () => SpawnWave(n, L + wi / 2, wi)));
                         d += 13; break;
                     case "crates":
-                        _script.Add((at, () => SpawnCrateRow(L, false)));
+                        // Bracket the first supply row without moving or replacing its rewards.
+                        if (waveIdx == 2)
+                        {
+                            bool left = L % 2 == 1;
+                            _script.Add((at - 6.5f, () => SpawnCrossing(left)));
+                            _script.Add((at, () => SpawnCrateRow(L, false)));
+                            _script.Add((at + 3.5f, () => SpawnCrossing(!left)));
+                        }
+                        else _script.Add((at, () => SpawnCrateRow(L, false)));
                         d += 9; break;
                     case "weapon":
                         _script.Add((at, () => SpawnCrateRow(L, true)));
@@ -482,13 +492,13 @@ namespace Ashfall
                 var go = new GameObject(kind); go.transform.SetParent(_world, false);
                 z = new Zombie { T = go.transform };
                 z.Sr = go.AddComponent<SpriteRenderer>(); z.Sr.sharedMaterial = Art.Lit;
-                var sh = new GameObject("sh").AddComponent<SpriteRenderer>(); sh.transform.SetParent(go.transform, false);
-                sh.sprite = Art.Shadow; sh.sharedMaterial = Art.Unlit; sh.color = new Color(0, 0, 0, 0.5f); sh.sortingOrder = -28000;
-                z.Shadow = sh;
+                z.Shadow = new GameObject("sh").AddComponent<SpriteRenderer>();
+                z.Shadow.transform.SetParent(go.transform, false);
             }
             z.Kind = kind; z.Phase = R(0, 10); z.Elite = elite; z.Boss = false; z.LeapStarted = false; z.Dying = false; z.Flash = 0f; z.BossState = 0f; z.DeathT = 0f;
             z.Sr.sprite = Art.ZombieSprite(kind, out z.BaseTint);
-            if (!elite) z.BaseTint = new Color(1f, 0.75f, 0.66f);
+            bool backlit = !elite && kind != "brute";
+            if (!elite) z.BaseTint = backlit ? new Color(1f, 0.93f, 0.84f) : new Color(1f, 0.75f, 0.66f);
             if (elite) z.BaseTint = Color.Lerp(z.BaseTint, new Color(1f, 0.65f, 0.25f), 0.55f);
             z.Sr.color = z.BaseTint;
             z.Sr.flipX = _rng.Next(2) == 0;
@@ -508,9 +518,26 @@ namespace Ashfall
             z.MaxHp = z.Hp = hp * HpMult;
             z.Walk = walk; z.Weight = weight; z.Radius = radius; z.Height = hgt;
             z.SpitT = kind == "howler" ? 3.5f : R(1.0f, 2.5f);
-            float sc = hgt / z.Sr.sprite.bounds.size.y;
+            var size = z.Sr.sprite.bounds.size;
+            float sc = hgt / size.y;
             z.T.localScale = Vector3.one * sc;
-            float sw = z.Sr.sprite.bounds.size.x * 0.7f; z.Shadow.transform.localScale = new Vector3(sw, sw * 0.3f, 1);
+            float sw = size.x * 0.7f;
+            // Reuse the pooled shadow pass to silhouette small attackers against the wet road.
+            var sh = z.Shadow;
+            if (backlit)
+            {
+                sh.sprite = Art.Glow; sh.sharedMaterial = Art.Additive; sh.sortingOrder = -28001;
+                sh.transform.localPosition = Vector3.up * (size.y * 0.56f);
+                sh.transform.localScale = new Vector3(size.y * 1.35f, size.y * 1.65f, 1f);
+                z.SetBacklight(flankAt > 0f ? 1f : 0f);
+            }
+            else
+            {
+                sh.sprite = Art.Shadow; sh.sharedMaterial = Art.Unlit; sh.sortingOrder = -28000;
+                sh.color = new Color(0, 0, 0, 0.5f);
+                sh.transform.localPosition = Vector3.zero;
+                sh.transform.localScale = new Vector3(sw, sw * 0.3f, 1f);
+            }
             if (elite)
             {
                 if (z.Aura == null)
@@ -624,13 +651,19 @@ namespace Ashfall
 
         void SpawnRescue()
         {
-            _rescue = new GameObject("stranded crew").transform;
-            _rescue.SetParent(_world, false);
-            _rescue.localPosition = new Vector3(_level.Level % 2 == 1 ? -2.75f : 2.75f, 1.65f, 0);
+            float x = _level.Level % 2 == 1 ? -2.75f : 2.75f;
+            _rescue = CreateCrew(_world, new Vector2(x, 1.65f), out _);
+        }
+
+        Transform CreateCrew(Transform parent, Vector2 position, out TextMeshPro label)
+        {
+            var group = new GameObject("stranded crew").transform;
+            group.SetParent(parent, false);
+            group.localPosition = position;
             SpriteRenderer Part(Sprite sprite, Vector2 offset, int order)
             {
                 var sr = new GameObject("rescue").AddComponent<SpriteRenderer>();
-                sr.transform.SetParent(_rescue, false);
+                sr.transform.SetParent(group, false);
                 sr.transform.localPosition = offset;
                 sr.sprite = sprite;
                 sr.sharedMaterial = Art.Unlit;
@@ -650,8 +683,8 @@ namespace Ashfall
                 crew.transform.localScale = Vector3.one * (1.08f / _sprMarks.bounds.size.y);
                 crew.color = new Color(0.78f, 1f, 0.85f);
             }
-            var label = new GameObject("rescue reward").AddComponent<TextMeshPro>();
-            label.transform.SetParent(_rescue, false);
+            label = new GameObject("rescue reward").AddComponent<TextMeshPro>();
+            label.transform.SetParent(group, false);
             label.transform.localPosition = Vector3.up * 1.58f;
             label.text = "+3";
             label.color = RescueColor;
@@ -661,6 +694,75 @@ namespace Ashfall
             label.outlineWidth = 0.3f;
             label.outlineColor = new Color32(0, 0, 0, 255);
             label.sortingOrder = 30001;
+            return group;
+        }
+
+        sealed class Crossing
+        {
+            public Transform Root, Crew;
+            public SpriteRenderer Barrier;
+            public TextMeshPro Label;
+            public bool Left, Linked;
+        }
+
+        readonly List<Crossing> _crossings = new List<Crossing>(2);
+        bool _lastRescued;
+
+        void SpawnCrossing(bool left)
+        {
+            var row = new Crossing { Left = left, Root = new GameObject("road rescue").transform };
+            row.Root.SetParent(_world, false);
+            row.Root.position = new Vector3(0, 13.5f, 0);
+            float x = left ? -CombatTuning.RescueLaneX : CombatTuning.RescueLaneX;
+            row.Crew = CreateCrew(row.Root, new Vector2(x, 0), out row.Label);
+            row.Barrier = new GameObject("roadblock").AddComponent<SpriteRenderer>();
+            row.Barrier.transform.SetParent(row.Root, false);
+            row.Barrier.transform.localPosition = new Vector3(-x, -0.34f, 0);
+            row.Barrier.sprite = Art.Get("prop_barricade");
+            row.Barrier.transform.localScale = Vector3.one * (CombatTuning.RoadblockWidth / row.Barrier.sprite.bounds.size.x);
+            row.Barrier.sharedMaterial = Art.Unlit;
+            row.Barrier.sortingOrder = 802;
+            _crossings.Add(row);
+        }
+
+        void UpdateCrossings(float travel)
+        {
+            for (int i = 0; i < _crossings.Count; i++)
+            {
+                var row = _crossings[i];
+                row.Root.position += Vector3.down * travel;
+                if (_lastRescued && !row.Linked)
+                {
+                    row.Linked = true;
+                    row.Label.text = "+6";
+                    row.Label.color = new Color(0.92f, 1f, 0.32f);
+                }
+                // Resolve once even if a dropped frame or vertical drag skips over the line.
+                float gap = row.Root.position.y - _squadY;
+                if (gap > 0.55f) continue;
+                int change = CombatTuning.CrossingDelta(_squadX, row.Left, row.Linked);
+                _lastRescued = change > 0;
+                if (change > 0)
+                {
+                    Vector2 at = row.Crew.position;
+                    float before = _soldiers;
+                    AddSoldiers(change);
+                    int gained = Mathf.RoundToInt(_soldiers - before);
+                    Fx.I.Ring(at, RescueColor, 0.4f, 3.5f, 0.42f);
+                    Fx.I.Sparks(at, 12, RescueColor);
+                    Fx.I.Number(at + Vector2.up * 1.3f, gained > 0 ? $"+{gained}" : "MAX", RescueColor, 1.35f);
+                    Sfx.I.Play("combo", 0.75f, 0f);
+                }
+                else if (change < 0)
+                {
+                    Vector2 at = row.Barrier.transform.position;
+                    LoseSoldiers(-change, at);
+                    Fx.I.Sparks(at, 14, Art.Orange);
+                    CameraRig.I.Shake(0.12f);
+                }
+                Destroy(row.Root.gameObject);
+                _crossings.RemoveAt(i--);
+            }
         }
 
         void UpdateRescue(float dt, float scroll)
@@ -866,6 +968,7 @@ namespace Ashfall
             UpdateCrates(dt, scroll);
             UpdateBarrels(dt, scroll);
             UpdateRescue(dt, scroll);
+            UpdateCrossings(scroll * dt);
             UpdateGates(dt, scroll);
             UpdateHud();
             UpdateSpits(dt);
@@ -1747,6 +1850,7 @@ namespace Ashfall
                     {
                         p.x = Mathf.MoveTowards(p.x, Mathf.Sign(p.x) * 1.9f, 5.5f * dt);
                         z.Flanking = Mathf.Abs(p.x) > 1.9f;
+                        z.SetBacklight(Mathf.InverseLerp(1.9f, RoadHalf, Mathf.Abs(p.x)));
                     }
                     else if (z.Kind == "runner")
                         p.x = Mathf.Clamp(p.x + Mathf.Sin(Time.time * 7f + z.Phase) * 1.4f * dt, -RoadHalf + 0.4f, RoadHalf - 0.4f);

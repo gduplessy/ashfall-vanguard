@@ -8,6 +8,18 @@ namespace Ashfall.Sim
     {
         public static readonly float[] WeaponTierDps = { 2.9f, 5.0f, 6.9f, 9.4f, 11.6f, 14.5f, 18.5f };
 
+        // The squad centre determines the route. A larger formation never widens the hitbox.
+        public const float RescueLaneX = 2.05f;
+        public const float RoadblockWidth = 2.9f;
+
+        public static int CrossingDelta(float squadX, bool crewOnLeft, bool linked)
+        {
+            float towardCrew = crewOnLeft ? -squadX : squadX;
+            if (towardCrew <= -RescueLaneX + RoadblockWidth / 2f) return -3;
+            if (Math.Abs(towardCrew - RescueLaneX) <= 1.18f) return linked ? 6 : 3;
+            return 0;
+        }
+
         public static float ZombieBaseHp(string kind)
         {
             switch (kind)

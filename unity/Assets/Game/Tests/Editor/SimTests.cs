@@ -5,6 +5,19 @@ using NUnit.Framework;
 
 public class SimTests
 {
+    [TestCase(true)]
+    [TestCase(false)]
+    public void RescueCrossingsMirrorWithoutPenalizingTheSafeGap(bool left)
+    {
+        float side = left ? -1f : 1f;
+        Assert.AreEqual(3, CombatTuning.CrossingDelta(side * 2.8f, left, false));
+        Assert.AreEqual(6, CombatTuning.CrossingDelta(side * CombatTuning.RescueLaneX, left, true));
+        Assert.AreEqual(0, CombatTuning.CrossingDelta(0f, left, true));
+        Assert.AreEqual(0, CombatTuning.CrossingDelta(-side * 0.55f, left, false));
+        Assert.AreEqual(-3, CombatTuning.CrossingDelta(-side * 0.65f, left, false));
+        Assert.AreEqual(-3, CombatTuning.CrossingDelta(-side * 2.8f, left, true));
+    }
+
     [Test]
     public void CounterTriangle()
     {
