@@ -35,6 +35,7 @@ namespace Ashfall
             public readonly List<SpriteRenderer> Figs = new List<SpriteRenderer>();
             public readonly List<SpriteRenderer> FigShadows = new List<SpriteRenderer>();
             public readonly List<SpriteRenderer> FigLifts = new List<SpriteRenderer>();
+            public readonly List<SpriteRenderer> FigRims = new List<SpriteRenderer>();
             public SpriteRenderer Back;
             public readonly List<Vector2> FigPos = new List<Vector2>();
             public string CallSign;
@@ -227,7 +228,9 @@ namespace Ashfall
             _armory = save.GetArmoryBonuses();
             _armorAdd = _armory.ArmorBonus;
             var march = save.BuildMarch();
-            Vector2[] starts = { new Vector2(-2.6f, -4.5f), new Vector2(2.6f, -4.5f), new Vector2(0, -6.55f) };
+            var rimMat = RimMaterial();
+            // Staged close to the boss so both sides read as engaged from the first frame.
+            Vector2[] starts = { new Vector2(-2.6f, -3.3f), new Vector2(2.6f, -3.3f), new Vector2(0, -5.3f) };
             for (int i = 0; i < march.Count; i++)
             {
                 var m = march[i]; var def = Db.Units[m.UnitId];
@@ -249,7 +252,7 @@ namespace Ashfall
                 q.Pos = q.Dest = starts[Mathf.Min(i, starts.Length - 1)];
                 var spr = Art.Get(Art.UnitSprite(m.UnitId));
                 var cc = Art.ClassColor(def.Class);
-                var liftTint = Color.Lerp(Color.white, cc, 0.4f) * 0.115f;
+                var liftTint = Color.Lerp(Color.white, cc, 0.4f) * 0.14f;
                 var liftCol = new Color(liftTint.r, liftTint.g, liftTint.b, 1f);
                 // Soft class-tinted light pool behind the formation: a backlight that rims the silhouettes.
                 q.Back = WorldSprite("squadBack", Art.Glow, Art.Additive, -25300);
@@ -264,10 +267,22 @@ namespace Ashfall
                     var sh = new GameObject("sh").AddComponent<SpriteRenderer>(); sh.transform.SetParent(go.transform, false);
                     sh.sprite = Art.Shadow; sh.sharedMaterial = Art.Unlit; sh.color = new Color(0, 0, 0, 0.78f); sh.sortingOrder = -28000;
                     float sw = spr.bounds.size.x * 0.86f; sh.transform.localScale = new Vector3(sw, sw * 0.32f, 1);
-                    // Additive copy of the same sprite: brightens the dark figure art ~1.35x with a faint class tint,
+                    // Additive copy of the same sprite: brightens the dark figure art ~1.4x with a faint class tint,
                     // so troops separate from the dark pavement without Light2D.
                     var lift = new GameObject("lift").AddComponent<SpriteRenderer>(); lift.transform.SetParent(go.transform, false);
                     lift.sprite = spr; lift.sharedMaterial = Art.Additive; lift.color = liftCol;
+                    // Faction rim: a slightly enlarged flat-colour silhouette drawn behind the whole formation
+                    // (UpdateSquadVisuals), so every figure gets a crisp class-coloured edge against the pavement.
+                    SpriteRenderer rim = null;
+                    if (rimMat != null)
+                    {
+                        rim = new GameObject("rim").AddComponent<SpriteRenderer>(); rim.transform.SetParent(go.transform, false);
+                        rim.sprite = spr; rim.sharedMaterial = rimMat; rim.color = RimRgb(cc, 0.78f);
+                        Vector3 bc = spr.bounds.center;
+                        rim.transform.localPosition = new Vector3(bc.x * (1f - RimScale), bc.y * (1f - RimScale) + 0.03f / sc, 0f);
+                        rim.transform.localScale = Vector3.one * RimScale;
+                    }
+                    q.FigRims.Add(rim);
                     q.Figs.Add(sr); q.FigShadows.Add(sh); q.FigLifts.Add(lift); q.FigPos.Add(q.Pos + new Vector2(Random.Range(-1f, 1f), -8f - Random.value * 2));
                 }
                 q.CallSign = SquadCallSign(march, i);
@@ -303,7 +318,7 @@ namespace Ashfall
             b.MaxHp = b.Hp = CombatTuning.ArenaBossHp(_level.Level);
             b.Dmg = 0.11f; // fraction of squad max HP per melee hit
             // The opening formation can engage immediately with its ranged squads.
-            _bossHome = new Vector2(0, 2.5f);
+            _bossHome = new Vector2(0, 1.9f);
             b.Pos = _bossHome + new Vector2(0, 10);
             _boss = b;
             _enemies.Add(b);
@@ -341,6 +356,75 @@ namespace Ashfall
             _thinRing = Sprite.Create(t, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), size);
             return _thinRing;
         }
+
+        // ---------------------------------------------------------------- thin tracers
+        // Fx.Tracer is a wide AdditiveHot streak: ten of them per marksman volley fused into one overexposed block at
+        // phone scale. Arena gunfire uses this pooled, narrow, sub-bloom streak with a per-shot stagger instead, so each
+        // trajectory stays readable.
+        class ArenaTracer { public SpriteRenderer Sr; public Vector2 From, Dir; public float Dist, Delay, T, Dur, Len; public Color C; }
+        readonly List<ArenaTracer> _tracers = new List<ArenaTracer>(64);
+        readonly Stack<ArenaTracer> _tracerPool = new Stack<ArenaTracer>(64);
+        const float TracerWidth = 0.09f, TracerMaxLen = 1.05f;
+
+        void ThinTracer(Vector2 from, Vector2 to, Color c, float speed, float delay)
+        {
+            if (_world == null || _tracers.Count >= 72) return;
+            Vector2 d = to - from;
+            float dist = d.magnitude;
+            if (dist < 0.05f) return;
+            var tr = _tracerPool.Count > 0 ? _tracerPool.Pop() : new ArenaTracer { Sr = WorldSprite("tracer", Art.Streak, Art.Additive, 31000) };
+            tr.From = from; tr.Dir = d / dist; tr.Dist = dist;
+            tr.Delay = delay; tr.T = 0f; tr.Dur = Mathf.Max(0.05f, dist / speed);
+            tr.Len = Mathf.Min(TracerMaxLen, dist * 0.45f);
+            tr.C = c;
+            tr.Sr.transform.rotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg);
+            tr.Sr.gameObject.SetActive(false);
+            _tracers.Add(tr);
+        }
+
+        void TickTracers(float dt)
+        {
+            for (int i = _tracers.Count - 1; i >= 0; i--)
+            {
+                var tr = _tracers[i];
+                if (tr.Sr == null) { _tracers.RemoveAt(i); continue; }
+                if (tr.Delay > 0f) { tr.Delay -= dt; if (tr.Delay > 0f) continue; }
+                tr.T += dt;
+                float k = tr.T / tr.Dur;
+                if (k >= 1f)
+                {
+                    tr.Sr.gameObject.SetActive(false);
+                    _tracers.RemoveAt(i);
+                    _tracerPool.Push(tr);
+                    continue;
+                }
+                if (!tr.Sr.gameObject.activeSelf) tr.Sr.gameObject.SetActive(true);
+                float head = k * tr.Dist;
+                float len = Mathf.Min(tr.Len, head + 0.08f); // grows out of the muzzle instead of popping in full length
+                tr.Sr.transform.position = tr.From + tr.Dir * (head - len * 0.5f);
+                tr.Sr.transform.localScale = new Vector3(len, TracerWidth, 1f);
+                float fade = k > 0.7f ? (1f - k) / 0.3f : 1f;
+                tr.Sr.color = new Color(tr.C.r * fade, tr.C.g * fade, tr.C.b * fade, 1f);
+            }
+        }
+
+        // ---------------------------------------------------------------- faction rim light
+        const float RimScale = 1.12f;
+        static Material _rimMat; static bool _rimTried;
+
+        /// <summary>Flat-colour additive silhouette material (Resources/Shaders/ArenaRim.shader). Null when the shader is
+        /// missing/unsupported: the rims are then simply skipped, nothing else depends on them.</summary>
+        static Material RimMaterial()
+        {
+            if (_rimTried) return _rimMat;
+            _rimTried = true;
+            var sh = Resources.Load<Shader>("Shaders/ArenaRim");
+            if (sh != null && sh.isSupported) _rimMat = new Material(sh) { name = "arena_rim" };
+            return _rimMat;
+        }
+
+        // The rim shader outputs rgb * alpha (no texture colour, intensity 1): keep peaks under the 0.9 bloom threshold.
+        static Color RimRgb(Color c, float k) => new Color(c.r * k, c.g * k, c.b * k, 1f);
 
         /// <summary>Pooled expanding ring/glow drawn on the ground beneath every unit (order -25050), used instead of
         /// Fx rings (order 31200, above units and labels) for effects centred on a squad.</summary>
@@ -598,6 +682,7 @@ namespace Ashfall
             UpdateSquadVisuals(Time.deltaTime);
             UpdateEnemyVisuals(Time.deltaTime);
             TickPulses(Time.deltaTime);
+            TickTracers(Time.deltaTime);
             UpdateInstruction();
         }
 
@@ -848,8 +933,9 @@ namespace Ashfall
                     {
                         var from = q.FigPos[i] + new Vector2(0, 0.75f);
                         var to = tp + Random.insideUnitCircle * 0.35f;
-                        Fx.I.Tracer(from, to, new Color(1f, 0.9f, 0.55f), 60f);
-                        if (i < 4) Fx.I.MuzzleFlash(from, (to - from).normalized);
+                        // Staggered within the volley so ten rifles read as a ripple of distinct shots.
+                        ThinTracer(from, to, new Color(0.32f, 0.27f, 0.15f), 55f, i * 0.024f + Random.value * 0.02f);
+                        if (i < 3) Fx.I.MuzzleFlash(from, (to - from).normalized);
                     }
                     Fx.I.Sparks(tp, 6, new Color(1f, 0.8f, 0.4f));
                     Sfx.I.Play("mg", 0.4f, 0.12f, 0.04f);
@@ -929,6 +1015,7 @@ namespace Ashfall
                     : (Mathf.Min(columns, alive) - 1) * (melee ? 0.28f : 0.235f) + (melee ? 0.46f : 0.33f);
                 float limit = Mathf.Max(0f, halfWidth - margin);
                 var origin = new Vector2(Mathf.Clamp(q.Pos.x, -limit, limit), q.Pos.y);
+                int minOrder = int.MaxValue;
                 for (int i = 0; i < q.Figs.Count; i++)
                 {
                     var sr = q.Figs[i];
@@ -950,6 +1037,7 @@ namespace Ashfall
                     float bob = !rig && travel.sqrMagnitude > 0.0064f ? Mathf.Abs(Mathf.Sin(Time.time * 11f + i)) * 0.08f : 0;
                     sr.transform.position = new Vector3(q.FigPos[i].x, q.FigPos[i].y + bob, 0);
                     sr.sortingOrder = Mathf.RoundToInt(-q.FigPos[i].y * 100);
+                    if (sr.sortingOrder < minOrder) minOrder = sr.sortingOrder;
                     if (rig) sr.transform.localRotation = Quaternion.Euler(0, 0, -Mathf.Clamp(travel.x * 36f, -10f, 10f));
                     else sr.flipX = melee == (faceAt.x < q.FigPos[i].x);
                     var lift = q.FigLifts[i];
@@ -1007,6 +1095,20 @@ namespace Ashfall
                     q.Count.text = (danger ? "! " : "") + q.CallSign + "  " + alive;
                 }
                 q.Count.color = danger || sel || hit ? Color.white : rc;
+                // Rims all sit one step behind the rearmost figure: they show only on the formation's outer silhouette
+                // and in the gaps between soldiers, never as a flat wash over a neighbour's body.
+                Color rimC = hit ? new Color(0.88f, 0.5f, 0.42f, 1f)
+                    : danger ? RimRgb(Danger, 0.55f + 0.3f * Mathf.Abs(Mathf.Sin(Time.time * 9f)))
+                    : clear || sel ? RimRgb(Clear, 0.8f)
+                    : RimRgb(rc, 0.78f);
+                for (int i = 0; i < alive && i < q.FigRims.Count; i++)
+                {
+                    var rim = q.FigRims[i];
+                    if (rim == null) continue;
+                    rim.sortingOrder = minOrder - 1;
+                    rim.flipX = q.Figs[i].flipX;
+                    rim.color = rimC;
+                }
                 float frac = Mathf.Clamp01(q.Hp / q.MaxHp);
                 q.Bar.transform.localScale = new Vector3(1.8f * frac / Art.White.bounds.size.x, 0.08f / Art.White.bounds.size.y, 1);
                 q.Bar.transform.localPosition = new Vector3(-0.9f + 0.9f * frac, -0.22f, 0);
@@ -1913,7 +2015,7 @@ namespace Ashfall
                         if (e == null || e.T == null || e.Hp <= 0) continue;
                         var from = owner.Center + Random.insideUnitCircle;
                         var to = e.Center + Random.insideUnitCircle * 0.5f;
-                        Fx.I.Tracer(from, to, new Color(1f, 0.95f, 0.6f), 80f);
+                        ThinTracer(from, to, new Color(0.34f, 0.31f, 0.18f), 80f, 0f);
                         Fx.I.Sparks(to, 3, new Color(1, 0.8f, 0.4f));
                         DamageEnemy(e, e.Boss ? e.MaxHp * 0.0028f : e.MaxHp * 0.6f, owner);
                         Sfx.I.Play("shot", 0.4f, 0.2f, 0.02f);
@@ -2021,7 +2123,7 @@ namespace Ashfall
                     }
                     if (best != null)
                     {
-                        Fx.I.Tracer(pos + Vector2.up * 0.5f, best.Center, new Color(0.5f, 0.95f, 1f), 65f);
+                        ThinTracer(pos + Vector2.up * 0.5f, best.Center, new Color(0.16f, 0.3f, 0.33f), 65f, 0f);
                         Fx.I.MuzzleFlash(pos + Vector2.up * 0.5f, (best.Center - pos).normalized);
                         DamageEnemy(best, shotDmg, owner, ignoreArmor: false);
                         Sfx.I.Play("mg", 0.25f, 0.15f, 0.08f);

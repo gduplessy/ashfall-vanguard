@@ -183,15 +183,36 @@ namespace Ashfall
                 carry = d - len;
             }
 
-            // Sector headers sit ABOVE the road so the route never cuts through their names.
+            // Sector headers sit ABOVE the road so the route never cuts through their names. Each one is a compact stacked
+            // tag ("SECTOR n" over the region name) placed in the clear lane BESIDE the boss pin that caps the previous sector,
+            // so the boss marker (pin, BOSS ribbon, number medallion) never overlaps the heading.
             for (int k = 0; k < sectors.Length; k++)
             {
-                var st = UI.Plate(content, $"<color=#ff9a4a>SECTOR {k + 1}</color>   {sectors[k].ToUpperInvariant()}", 32, Color.white, 0.5f, 0.5f, 0, sectorY[k], out var sbg, 30);
-                st.characterSpacing = 2;
-                sbg.color = new Color(0.04f, 0.035f, 0.03f, 0.92f);
-                var sb = UI.Img(sbg.transform, Art.RoundedBorder, new Color(1f, 0.56f, 0.16f, 0.6f), "border"); sb.rectTransform.Fill();
-                var sr = sbg.rectTransform; sr.anchorMin = sr.anchorMax = new Vector2(0.5f, 0);
-                sr.sizeDelta = new Vector2(sr.sizeDelta.x + 24, 60);
+                float hx = 0f;
+                if (k > 0)
+                {
+                    float bx = Pos(k * 5).x;
+                    // Boss footprint: plate half-width 86 + number medallion poking 30 px out on the left; plus breathing room.
+                    float exL = bx - 122f - 30f, exR = bx + 92f + 30f;
+                    float lo = -515f, hi = 515f;
+                    if (hi - exR >= exL - lo) lo = exR; else hi = exL;
+                    hx = (lo + hi) * 0.5f;
+                }
+                var sTag = UI.Img(content, Art.Rounded, new Color(0.04f, 0.035f, 0.03f, 0.94f), "sectorTag");
+                var tagNum = UI.Txt(sTag.transform, $"SECTOR {k + 1}", 24, new Color(1f, 0.6f, 0.29f), TextAlignmentOptions.Center, true, "num");
+                tagNum.characterSpacing = 8; tagNum.textWrappingMode = TextWrappingModes.NoWrap;
+                var tagName = UI.Txt(sTag.transform, sectors[k].ToUpperInvariant(), 34, Color.white, TextAlignmentOptions.Center, true, "name");
+                tagName.characterSpacing = 2; tagName.textWrappingMode = TextWrappingModes.NoWrap;
+                tagName.outlineWidth = 0.15f; tagName.outlineColor = new Color32(0, 0, 0, 220);
+                float tw = Mathf.Max(tagNum.GetPreferredValues(tagNum.text).x, tagName.GetPreferredValues(tagName.text).x) + 56f;
+                hx = Mathf.Clamp(hx, -530f + tw * 0.5f, 530f - tw * 0.5f);
+                var tr = sTag.rectTransform; tr.anchorMin = tr.anchorMax = new Vector2(0.5f, 0); tr.pivot = new Vector2(0.5f, 0.5f);
+                tr.sizeDelta = new Vector2(tw, 96); tr.anchoredPosition = new Vector2(hx, sectorY[k]);
+                var tb = UI.Img(sTag.transform, Art.RoundedBorder, new Color(1f, 0.56f, 0.16f, 0.65f), "border"); tb.rectTransform.Fill();
+                var tbar = UI.Img(sTag.transform, Art.White, new Color(1f, 0.56f, 0.16f, 0.5f), "rule"); tbar.type = Image.Type.Simple;
+                tbar.rectTransform.At(0.5f, 1f, tw * 0.42f, 2, 0, -42);
+                tagNum.rectTransform.At(0.5f, 1f, tw, 30, 0, -10);
+                tagName.rectTransform.At(0.5f, 0f, tw, 44, 0, 8);
             }
 
             for (int l = 1; l <= Campaign.LevelCount; l++) Node(content, l, Pos(l));
@@ -556,7 +577,7 @@ namespace Ashfall
             hint.rectTransform.HStretch(1, 40, -382, 24); hint.textWrappingMode = TextWrappingModes.NoWrap; hint.enableAutoSizing = true; hint.fontSizeMin = 20; hint.fontSizeMax = 28;
 
             // ---- Squads (scrollable between header & footer for 16:9 / 18:9 / 20:9) ----
-            const float cardStep = 496f;
+            const float cardStep = 564f;
             var scrollRt = UI.Rect(root, "squadScroll").Fill(0, 246, 0, 432);
             var scroll = scrollRt.gameObject.AddComponent<ScrollRect>();
             scroll.horizontal = false; scroll.movementType = ScrollRect.MovementType.Elastic; scroll.decelerationRate = 0.12f;
@@ -679,7 +700,7 @@ namespace Ashfall
         {
             var s = SaveData.Current;
             var card = UI.Panel(root, Art.Panel, true);
-            card.rectTransform.HStretch(1, 480, y, 24);
+            card.rectTransform.HStretch(1, 548, y, 24);
             FrontendEntry.Play(card, 0.1f + idx * 0.07f, -50f, 0.4f);
             UI.Label(card.transform, SaveData.SlotNames[idx], Art.Orange, 28).rectTransform.At(0, 1, 340, 34, 28, -22);
             var matchup = UI.Pill(card.transform, UI.Good, out var matchBg, out var matchBorder, 24);
@@ -688,21 +709,25 @@ namespace Ashfall
             // Hero assignment
             var heroFrame = UI.Panel(card.transform, UI.Chip, out var heroBorder);
             heroFrame.name = $"heroSlot{idx}";
-            heroFrame.rectTransform.At(0, 1, 256, 394, 24, -64);
+            heroFrame.rectTransform.At(0, 1, 256, 462, 24, -64);
             // Portrait on top, then a legible stack: name, ult, and the passive bonus as a big stat line (not squeezed fine print).
-            var heroPic = UI.Pic(heroFrame.transform, null, "hero"); heroPic.preserveAspect = false; heroPic.rectTransform.At(0.5f, 1, 240, 224, 0, -8);
-            var heroEmpty = UI.Txt(heroFrame.transform, "+\n<size=40%>ASSIGN\nHERO</size>", 72, new Color(1, 1, 1, 0.35f), TextAlignmentOptions.Center, true); heroEmpty.rectTransform.At(0.5f, 1, 240, 224, 0, -8);
+            // Taller portrait window (crop-to-fill via mask + envelope fitter) so the hero reads at arm's length without distortion.
+            var heroWin = UI.Rect(heroFrame.transform, "heroWindow").At(0.5f, 1, 240, 292, 0, -8);
+            heroWin.gameObject.AddComponent<RectMask2D>();
+            var heroPic = UI.Pic(heroWin, null, "hero"); heroPic.preserveAspect = false; heroPic.rectTransform.Fill();
+            var heroFit = heroPic.gameObject.AddComponent<AspectRatioFitter>(); heroFit.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent; heroFit.aspectRatio = 1f;
+            var heroEmpty = UI.Txt(heroFrame.transform, "+\n<size=40%>ASSIGN\nHERO</size>", 72, new Color(1, 1, 1, 0.35f), TextAlignmentOptions.Center, true); heroEmpty.rectTransform.At(0.5f, 1, 240, 292, 0, -8);
             var lvBg = UI.Img(heroFrame.transform, Art.Rounded, new Color(0.03f, 0.03f, 0.04f, 0.86f), "lvBadge"); lvBg.rectTransform.At(0, 1, 92, 40, 14, -16);
             var lvBd = UI.Img(lvBg.transform, Art.RoundedBorder, new Color(1f, 0.56f, 0.16f, 0.7f), "border"); lvBd.rectTransform.Fill();
             var heroLv = UI.Txt(lvBg.transform, "", 26, new Color(1f, 0.78f, 0.5f), TextAlignmentOptions.Center, true); heroLv.rectTransform.Fill(); heroLv.textWrappingMode = TextWrappingModes.NoWrap;
-            var heroName = UI.Txt(heroFrame.transform, "", 32, Color.white, TextAlignmentOptions.Center, true); heroName.rectTransform.At(0.5f, 1, 244, 38, 0, -236);
+            var heroName = UI.Txt(heroFrame.transform, "", 32, Color.white, TextAlignmentOptions.Center, true); heroName.rectTransform.At(0.5f, 1, 244, 38, 0, -304);
             heroName.textWrappingMode = TextWrappingModes.NoWrap; heroName.enableAutoSizing = true; heroName.fontSizeMin = 24; heroName.fontSizeMax = 32;
-            var heroSub = UI.Txt(heroFrame.transform, "", 27, new Color(1f, 0.69f, 0.44f), TextAlignmentOptions.Center, true); heroSub.rectTransform.At(0.5f, 1, 244, 34, 0, -274);
+            var heroSub = UI.Txt(heroFrame.transform, "", 27, new Color(1f, 0.69f, 0.44f), TextAlignmentOptions.Center, true); heroSub.rectTransform.At(0.5f, 1, 244, 34, 0, -342);
             heroSub.textWrappingMode = TextWrappingModes.NoWrap; heroSub.enableAutoSizing = true; heroSub.fontSizeMin = 21; heroSub.fontSizeMax = 27; heroSub.characterSpacing = 1;
-            var heroPassive = UI.Txt(heroFrame.transform, "", 36, UI.Good, TextAlignmentOptions.Center, true); heroPassive.rectTransform.At(0.5f, 1, 244, 44, 0, -306);
+            var heroPassive = UI.Txt(heroFrame.transform, "", 36, UI.Good, TextAlignmentOptions.Center, true); heroPassive.rectTransform.At(0.5f, 1, 244, 44, 0, -374);
             heroPassive.textWrappingMode = TextWrappingModes.NoWrap; heroPassive.enableAutoSizing = true; heroPassive.fontSizeMin = 26; heroPassive.fontSizeMax = 36;
             heroPassive.outlineWidth = 0.15f; heroPassive.outlineColor = new Color32(0, 0, 0, 220);
-            var heroAff = UI.Txt(heroFrame.transform, "", 23, Art.TextDim, TextAlignmentOptions.Center, true); heroAff.rectTransform.At(0.5f, 1, 244, 30, 0, -352);
+            var heroAff = UI.Txt(heroFrame.transform, "", 23, Art.TextDim, TextAlignmentOptions.Center, true); heroAff.rectTransform.At(0.5f, 1, 244, 30, 0, -420);
             heroAff.textWrappingMode = TextWrappingModes.NoWrap; heroAff.enableAutoSizing = true; heroAff.fontSizeMin = 19; heroAff.fontSizeMax = 23;
             UI.Clickable(heroFrame, () => ShowHeroes(idx));
 
@@ -743,23 +768,31 @@ namespace Ashfall
             slider.onValueChanged.AddListener(v => { if (suppress) return; s.slots[idx].count = (int)v; Refresh(); });
             maxBtn.onClick.AddListener(() => { s.slots[idx].count = Mathf.Min(s.Capacity, s.Available(s.slots[idx].unitId, idx)); Sfx.I.Play("ui"); Refresh(); });
 
-            // ---- Troop type: one compact segmented row of secondary toggles under the showcase ----
-            var types = new Dictionary<string, (Image bg, Image border, Image check, Image icon, TextMeshProUGUI name)>();
-            const float chipGap = 12, chipH = 112;
+            // ---- Troop type: three big, full-color unit tiles under the showcase (class glow, floor shadow, class-colored name) ----
+            var types = new Dictionary<string, (Image bg, Image border, Image check, Image icon, TextMeshProUGUI name, Image glow)>();
+            const float chipGap = 12, chipH = 180;
             float chipW = (colW - 2 * chipGap) / 3;
             for (int t = 0; t < 3; t++)
             {
                 string unit = Db.PlayerUnits[t];
                 var u = Db.Units[unit];
+                var cc0 = Art.ClassColor(u.Class);
                 var b = UI.Panel(card.transform, UI.Chip, out var bBorder);
                 b.rectTransform.At(0, 1, chipW, chipH, colX + t * (chipW + chipGap), -64 - showH - 12);
-                var ico = UI.Pic(b.transform, Art.Get(Art.UnitSprite(unit)), "pic"); ico.rectTransform.At(0, 0.5f, 84, 100, 8, 0);
-                var nm = UI.Txt(b.transform, u.Name.ToUpperInvariant(), 24, Art.ClassColor(u.Class), TextAlignmentOptions.Left, true);
-                nm.rectTransform.At(0, 0.5f, chipW - 104, 40, 96, 0);
-                nm.textWrappingMode = TextWrappingModes.NoWrap; nm.characterSpacing = 1; nm.enableAutoSizing = true; nm.fontSizeMin = 16; nm.fontSizeMax = 24;
-                var chk = UI.Img(b.transform, Art.Circle, Art.Orange, "check"); chk.rectTransform.At(1, 1, 30, 30, -7, -7);
-                var dot = UI.Img(chk.transform, Art.Circle, new Color(0.08f, 0.05f, 0.02f), "dot"); dot.rectTransform.Fill(9, 9, 9, 9);
-                types[unit] = (b, bBorder, chk, ico, nm);
+                var cg = UI.Img(b.transform, Art.Glow, new Color(cc0.r, cc0.g, cc0.b, 0.32f), "classGlow"); cg.type = Image.Type.Simple;
+                cg.rectTransform.At(0.5f, 1, chipW * 0.92f, 150, 0, -4);
+                var fsh = UI.Img(b.transform, Art.Shadow, new Color(1, 1, 1, 0.8f), "floor"); fsh.type = Image.Type.Simple;
+                fsh.rectTransform.At(0.5f, 0, 132, 28, 0, 40);
+                var ico = UI.Pic(b.transform, Art.Get(Art.UnitSprite(unit)), "pic"); ico.rectTransform.At(0.5f, 0, chipW - 36, 130, 0, 46);
+                var strip = UI.Img(b.transform, Art.White, new Color(cc0.r, cc0.g, cc0.b, 0.16f), "nameStrip"); strip.type = Image.Type.Simple;
+                strip.rectTransform.HStretch(0, 44, 4, 4);
+                var nm = UI.Txt(b.transform, u.Name.ToUpperInvariant(), 28, cc0, TextAlignmentOptions.Center, true);
+                nm.rectTransform.At(0.5f, 0, chipW - 16, 40, 0, 6);
+                nm.textWrappingMode = TextWrappingModes.NoWrap; nm.characterSpacing = 2; nm.enableAutoSizing = true; nm.fontSizeMin = 22; nm.fontSizeMax = 28;
+                nm.outlineWidth = 0.15f; nm.outlineColor = new Color32(0, 0, 0, 220);
+                var chk = UI.Img(b.transform, Art.Circle, Art.Orange, "check"); chk.rectTransform.At(1, 1, 36, 36, -8, -8);
+                var dot = UI.Img(chk.transform, Art.Circle, new Color(0.08f, 0.05f, 0.02f), "dot"); dot.rectTransform.Fill(11, 11, 11, 11);
+                types[unit] = (b, bBorder, chk, ico, nm, cg);
                 UI.Clickable(b, () =>
                 {
                     s.slots[idx].unitId = unit;
@@ -774,6 +807,7 @@ namespace Ashfall
                 var sl = s.slots[idx];
                 bool hasHero = sl.heroId != null;
                 heroPic.sprite = hasHero ? Art.HeroPortrait(sl.heroId) : null;
+                if (heroPic.sprite != null) heroFit.aspectRatio = heroPic.sprite.rect.width / Mathf.Max(1f, heroPic.sprite.rect.height);
                 heroPic.color = hasHero ? Color.white : new Color(1, 1, 1, 0);
                 heroEmpty.gameObject.SetActive(!hasHero);
                 heroName.text = hasHero ? Db.Heroes[sl.heroId].Name : "No hero";
@@ -802,8 +836,10 @@ namespace Ashfall
                     kv.Value.bg.color = on ? UI.Selected : UI.Chip;
                     kv.Value.border.color = on ? Art.Orange : UI.Hairline;
                     kv.Value.check.gameObject.SetActive(on);
-                    kv.Value.icon.color = on ? Color.white : new Color(0.6f, 0.6f, 0.62f, 0.85f);
-                    var nc = kv.Value.name.color; nc.a = on ? 1f : 0.6f; kv.Value.name.color = nc;
+                    // Unselected tiles stay in full color (slightly dimmed), never greyed out: the roster always looks alive.
+                    kv.Value.icon.color = on ? Color.white : new Color(0.86f, 0.86f, 0.88f, 1f);
+                    var nc = kv.Value.name.color; nc.a = on ? 1f : 0.82f; kv.Value.name.color = nc;
+                    var gc = kv.Value.glow.color; gc.a = on ? 0.55f : 0.26f; kv.Value.glow.color = gc;
                 }
                 var cc = Art.ClassColor(u.Class);
                 troopPic.sprite = Art.Get(Art.UnitSprite(sl.unitId));
