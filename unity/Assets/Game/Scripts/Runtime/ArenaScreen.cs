@@ -34,6 +34,8 @@ namespace Ashfall
             public int MaxFigures; public float Kills, Dealt;
             public readonly List<SpriteRenderer> Figs = new List<SpriteRenderer>();
             public readonly List<SpriteRenderer> FigShadows = new List<SpriteRenderer>();
+            public readonly List<SpriteRenderer> FigLifts = new List<SpriteRenderer>();
+            public SpriteRenderer Back;
             public readonly List<Vector2> FigPos = new List<Vector2>();
             public string CallSign;
             public int LastShownAlive = -1;
@@ -198,7 +200,7 @@ namespace Ashfall
                 d.gameObject.SetActive(false); _dragDots.Add(d);
             }
             _dragRing = new GameObject("dragRing").AddComponent<SpriteRenderer>(); _dragRing.transform.SetParent(_world, false);
-            _dragRing.sprite = Art.Ring; _dragRing.sharedMaterial = Art.Unlit; _dragRing.sortingOrder = 30801;
+            _dragRing.sprite = ThinRing(); _dragRing.sharedMaterial = Art.Unlit; _dragRing.sortingOrder = 30801;
             _dragRing.gameObject.SetActive(false);
 
             Fx.I.Ambient = true;
@@ -246,6 +248,12 @@ namespace Ashfall
                 q.MaxFigures = n; q.MaxHp = q.Hp = n * q.SoldierHp;
                 q.Pos = q.Dest = starts[Mathf.Min(i, starts.Length - 1)];
                 var spr = Art.Get(Art.UnitSprite(m.UnitId));
+                var cc = Art.ClassColor(def.Class);
+                var liftTint = Color.Lerp(Color.white, cc, 0.4f) * 0.115f;
+                var liftCol = new Color(liftTint.r, liftTint.g, liftTint.b, 1f);
+                // Soft class-tinted light pool behind the formation: a backlight that rims the silhouettes.
+                q.Back = WorldSprite("squadBack", Art.Glow, Art.Additive, -25300);
+                q.Back.color = new Color(cc.r * 0.2f, cc.g * 0.2f, cc.b * 0.2f, 1f);
                 for (int f = 0; f < n; f++)
                 {
                     var go = new GameObject("soldier"); go.transform.SetParent(_world, false);
@@ -254,26 +262,30 @@ namespace Ashfall
                         : (m.UnitId == "brawler" ? 1.04f : 1.15f) / spr.bounds.size.y;
                     go.transform.localScale = Vector3.one * sc;
                     var sh = new GameObject("sh").AddComponent<SpriteRenderer>(); sh.transform.SetParent(go.transform, false);
-                    sh.sprite = Art.Shadow; sh.sharedMaterial = Art.Unlit; sh.color = new Color(0, 0, 0, 0.5f); sh.sortingOrder = -28000;
-                    float sw = spr.bounds.size.x * 0.7f; sh.transform.localScale = new Vector3(sw, sw * 0.3f, 1);
-                    q.Figs.Add(sr); q.FigShadows.Add(sh); q.FigPos.Add(q.Pos + new Vector2(Random.Range(-1f, 1f), -8f - Random.value * 2));
+                    sh.sprite = Art.Shadow; sh.sharedMaterial = Art.Unlit; sh.color = new Color(0, 0, 0, 0.78f); sh.sortingOrder = -28000;
+                    float sw = spr.bounds.size.x * 0.86f; sh.transform.localScale = new Vector3(sw, sw * 0.32f, 1);
+                    // Additive copy of the same sprite: brightens the dark figure art ~1.35x with a faint class tint,
+                    // so troops separate from the dark pavement without Light2D.
+                    var lift = new GameObject("lift").AddComponent<SpriteRenderer>(); lift.transform.SetParent(go.transform, false);
+                    lift.sprite = spr; lift.sharedMaterial = Art.Additive; lift.color = liftCol;
+                    q.Figs.Add(sr); q.FigShadows.Add(sh); q.FigLifts.Add(lift); q.FigPos.Add(q.Pos + new Vector2(Random.Range(-1f, 1f), -8f - Random.value * 2));
                 }
                 q.CallSign = SquadCallSign(march, i);
                 // Selection ring + world badge
                 q.Ring = new GameObject("ring").AddComponent<SpriteRenderer>(); q.Ring.transform.SetParent(_world, false);
-                q.Ring.sprite = Art.Ring; q.Ring.sharedMaterial = Art.Unlit; q.Ring.sortingOrder = -25100;
+                q.Ring.sprite = ThinRing(); q.Ring.sharedMaterial = Art.Unlit; q.Ring.sortingOrder = -25100;
                 q.Badge = new GameObject("badge").transform; q.Badge.SetParent(_world, false);
                 var pill = new GameObject("pill").AddComponent<SpriteRenderer>(); pill.transform.SetParent(q.Badge, false);
                 pill.sprite = Art.Rounded; pill.drawMode = SpriteDrawMode.Sliced; pill.size = new Vector2(2.68f, 0.7f); q.Plate = pill;
-                pill.sharedMaterial = Art.Unlit; pill.color = new Color(0.04f, 0.05f, 0.06f, 0.85f); pill.sortingOrder = 30600;
+                pill.sharedMaterial = Art.Unlit; pill.color = new Color(0.04f, 0.05f, 0.06f, 0.85f); pill.sortingOrder = 31700;
                 var barBg = new GameObject("barBg").AddComponent<SpriteRenderer>(); barBg.transform.SetParent(q.Badge, false);
-                barBg.sprite = Art.White; barBg.sharedMaterial = Art.Unlit; barBg.color = new Color(0, 0, 0, 0.8f); barBg.sortingOrder = 30601;
+                barBg.sprite = Art.White; barBg.sharedMaterial = Art.Unlit; barBg.color = new Color(0, 0, 0, 0.8f); barBg.sortingOrder = 31701;
                 barBg.transform.localPosition = new Vector3(0, -0.22f, 0); barBg.transform.localScale = new Vector3(1.8f / Art.White.bounds.size.x, 0.08f / Art.White.bounds.size.y, 1);
                 q.Bar = new GameObject("bar").AddComponent<SpriteRenderer>(); q.Bar.transform.SetParent(q.Badge, false);
-                q.Bar.sprite = Art.White; q.Bar.sharedMaterial = Art.Unlit; q.Bar.color = Art.ClassColor(def.Class); q.Bar.sortingOrder = 30602;
+                q.Bar.sprite = Art.White; q.Bar.sharedMaterial = Art.Unlit; q.Bar.color = Art.ClassColor(def.Class); q.Bar.sortingOrder = 31702;
                 q.Count = new GameObject("count").AddComponent<TextMeshPro>(); q.Count.transform.SetParent(q.Badge, false);
                 q.Count.fontSize = 3.45f; q.Count.fontStyle = FontStyles.Bold; q.Count.alignment = TextAlignmentOptions.Center;
-                q.Count.textWrappingMode = TextWrappingModes.NoWrap; q.Count.sortingOrder = 30603; q.Count.transform.localPosition = new Vector3(0, 0.07f, 0);
+                q.Count.textWrappingMode = TextWrappingModes.NoWrap; q.Count.sortingOrder = 31703; q.Count.transform.localPosition = new Vector3(0, 0.07f, 0);
                 _squads.Add(q);
             }
         }
@@ -304,6 +316,76 @@ namespace Ashfall
             sr.transform.SetParent(_world, false);
             sr.sprite = s; sr.sharedMaterial = m; sr.sortingOrder = order;
             return sr;
+        }
+
+        // ---------------------------------------------------------------- ground-level indicators
+        // Art.Ring is a thick neon band that blooms over squads at phone scale. Indicators in the arena use a thin
+        // ring with the same peak radius (RingEdge), so all existing scale maths stays valid.
+        static Sprite _thinRing;
+        static Sprite ThinRing()
+        {
+            if (_thinRing != null) return _thinRing;
+            const int size = 128;
+            var t = new Texture2D(size, size, TextureFormat.RGBA32, true) { name = "arena_thinRing", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            var px = new Color[size * size];
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = (x + 0.5f) / size - 0.5f, dy = (y + 0.5f) / size - 0.5f;
+                    float d = Mathf.Sqrt(dx * dx + dy * dy) * 2f;
+                    float edge = Mathf.Clamp01(1f - Mathf.Abs(d - RingEdge) * 26f);
+                    float inner = d < RingEdge ? Mathf.Clamp01((d - RingEdge * 0.55f) / (RingEdge * 0.45f)) * 0.16f : 0f;
+                    px[y * size + x] = new Color(1f, 1f, 1f, Mathf.Max(edge, inner));
+                }
+            t.SetPixels(px); t.Apply(true, true);
+            _thinRing = Sprite.Create(t, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), size);
+            return _thinRing;
+        }
+
+        /// <summary>Pooled expanding ring/glow drawn on the ground beneath every unit (order -25050), used instead of
+        /// Fx rings (order 31200, above units and labels) for effects centred on a squad.</summary>
+        class GroundPulse { public SpriteRenderer Sr; public float T, Life, From, To; public Color C; }
+        readonly List<GroundPulse> _pulses = new List<GroundPulse>(16);
+        readonly Stack<GroundPulse> _pulsePool = new Stack<GroundPulse>(16);
+
+        void GroundRing(Vector2 at, Color c, float from, float to, float life) => GroundFx(ThinRing(), at, c, from, to, life, 0.28f);
+        void GroundGlow(Vector2 at, Color c, float size, float life) => GroundFx(Art.Glow, at, c, size, size * 1.2f, life, 0.16f);
+
+        void GroundFx(Sprite s, Vector2 at, Color c, float from, float to, float life, float strength)
+        {
+            if (_world == null) return;
+            var p = _pulsePool.Count > 0 ? _pulsePool.Pop() : new GroundPulse { Sr = WorldSprite("groundPulse", s, Art.Additive, -25050) };
+            p.Sr.sprite = s;
+            p.Sr.gameObject.SetActive(true);
+            p.Sr.transform.position = at;
+            p.T = 0f; p.Life = Mathf.Max(0.05f, life); p.From = from; p.To = to;
+            // Additive output is rgb * a * 3: keep the peak channel under the 0.9 bloom threshold.
+            p.C = new Color(c.r * strength, c.g * strength, c.b * strength, 1f);
+            _pulses.Add(p);
+            TickPulse(p, 0f);
+        }
+
+        bool TickPulse(GroundPulse p, float dt)
+        {
+            p.T += dt;
+            float k = Mathf.Clamp01(p.T / p.Life);
+            float e = 1f - (1f - k) * (1f - k);
+            p.Sr.transform.localScale = Vector3.one * Mathf.Lerp(p.From, p.To, e);
+            var c = p.C; c.a = 1f - k; p.Sr.color = c;
+            return k < 1f;
+        }
+
+        void TickPulses(float dt)
+        {
+            for (int i = _pulses.Count - 1; i >= 0; i--)
+            {
+                var p = _pulses[i];
+                if (p.Sr == null) { _pulses.RemoveAt(i); continue; }
+                if (TickPulse(p, dt)) continue;
+                p.Sr.gameObject.SetActive(false);
+                _pulses.RemoveAt(i);
+                _pulsePool.Push(p);
+            }
         }
 
         /// <summary>Layered additive aura, ground light pool and a scarred "domain" under the boss: reads as a lit,
@@ -515,6 +597,7 @@ namespace Ashfall
             if (_world == null || _pause == null || _pause.IsOpen) return;
             UpdateSquadVisuals(Time.deltaTime);
             UpdateEnemyVisuals(Time.deltaTime);
+            TickPulses(Time.deltaTime);
             UpdateInstruction();
         }
 
@@ -642,7 +725,7 @@ namespace Ashfall
                     // A deliberate retreat has priority over melee auto-acquisition until impact.
                     foreach (var w in _warnings)
                         if (w.Covers(actor, actor.Pos)) actor.EvadeUntil = Mathf.Max(actor.EvadeUntil, w.End);
-                    Fx.I.Ring(actor.Dest, Threatened(actor, actor.Dest) ? Danger : Clear, 0.3f, 1.4f, 0.35f);
+                    GroundRing(actor.Dest, Threatened(actor, actor.Dest) ? Danger : Clear, 0.3f, 1.4f, 0.35f);
                 }
                 Sfx.I.Play("ui", 0.6f);
             }
@@ -869,6 +952,9 @@ namespace Ashfall
                     sr.sortingOrder = Mathf.RoundToInt(-q.FigPos[i].y * 100);
                     if (rig) sr.transform.localRotation = Quaternion.Euler(0, 0, -Mathf.Clamp(travel.x * 36f, -10f, 10f));
                     else sr.flipX = melee == (faceAt.x < q.FigPos[i].x);
+                    var lift = q.FigLifts[i];
+                    lift.sortingOrder = sr.sortingOrder + 1;
+                    lift.flipX = sr.flipX;
                     sr.color = _shieldT > 0 ? new Color(0.7f, 0.85f, 1f) : _warcryT > 0 ? new Color(1f, 0.85f, 0.7f) : Color.white;
                 }
                 bool sel = q == _selected && !q.Dead;
@@ -878,8 +964,18 @@ namespace Ashfall
                 bool hit = _time < q.HitUntil;
                 bool clear = _time < q.ClearUntil;
                 var rc = Art.ClassColor(q.Def.Class);
-                q.Ring.transform.localScale = Vector3.one * (q.Footprint * 2f / RingEdge);
-                q.Ring.color = danger || hit ? Danger : clear || sel ? Clear : new Color(rc.r, rc.g, rc.b, 0.58f);
+                // Thin, dimmed footprint ring under the troops: identifies the squad without washing it out.
+                q.Ring.transform.localScale = Vector3.one * (q.Footprint * 1.9f / RingEdge);
+                q.Ring.color = danger || hit ? new Color(Danger.r * 0.9f, Danger.g, Danger.b, 0.78f)
+                    : clear || sel ? new Color(Clear.r, Clear.g * 0.82f, Clear.b * 0.82f, 0.62f)
+                    : new Color(rc.r * 0.85f, rc.g * 0.85f, rc.b * 0.85f, 0.4f);
+                q.Back.gameObject.SetActive(!q.Dead);
+                if (!q.Dead)
+                {
+                    float bw = q.Radius * (rig ? 2.5f : 2.3f);
+                    q.Back.transform.position = origin + new Vector2(0f, rig ? -0.05f : 0.12f);
+                    q.Back.transform.localScale = new Vector3(bw, bw * 0.62f, 1f);
+                }
                 q.Badge.gameObject.SetActive(!q.Dead);
                 float edge = Mathf.Max(0f, halfWidth - 1.55f);
                 var label = new Vector2(Mathf.Clamp(q.Pos.x, -edge, edge), q.Pos.y - q.Footprint - 0.47f);
@@ -914,7 +1010,7 @@ namespace Ashfall
                 float frac = Mathf.Clamp01(q.Hp / q.MaxHp);
                 q.Bar.transform.localScale = new Vector3(1.8f * frac / Art.White.bounds.size.x, 0.08f / Art.White.bounds.size.y, 1);
                 q.Bar.transform.localPosition = new Vector3(-0.9f + 0.9f * frac, -0.22f, 0);
-                if (_shieldT > 0 && !q.Dead && Random.value < 0.2f) Fx.I.Ring(q.Center, new Color(0.4f, 0.7f, 1f), q.Radius * 2, q.Radius * 2.4f, 0.3f);
+                if (_shieldT > 0 && !q.Dead && Random.value < dt * 3f) GroundRing(q.Pos, new Color(0.4f, 0.7f, 1f), q.Radius * 1.6f, q.Radius * 2.1f, 0.4f);
             }
         }
 
@@ -1236,7 +1332,7 @@ namespace Ashfall
         void HurtSquad(ASquad q, float dmg, Vector2 from)
         {
             if (q.Dead) return;
-            if (_shieldT > 0) { Fx.I.Ring(q.Center, new Color(0.4f, 0.7f, 1f), 0.4f, q.Radius * 2.2f, 0.3f); return; }
+            if (_shieldT > 0) { GroundRing(q.Pos, new Color(0.4f, 0.7f, 1f), 0.4f, q.Radius * 2f, 0.3f); return; }
             dmg *= 1 - Mathf.Min(0.75f, q.Armor + _armorAdd);
             q.Hp -= dmg;
             q.HitUntil = _time + 0.16f;
@@ -1253,8 +1349,9 @@ namespace Ashfall
         {
             // Phone readability: a dimmer, tighter flash plus a crisp edge ring, so the hit squad
             // stays visible through the burst instead of vanishing under a full-strength glow.
-            Fx.I.Glow(at, new Color(c.r, c.g, c.b, 0.5f), radius * 1.5f, 0.3f);
-            Fx.I.Ring(at, Color.Lerp(c, Color.white, 0.35f), radius * 0.9f, radius * 2.2f, 0.3f);
+            // Both sit on the ground under the troops, below the bloom threshold, so silhouettes and labels stay clean.
+            GroundGlow(at, c, radius * 1.4f, 0.3f);
+            GroundRing(at, Color.Lerp(c, Color.white, 0.2f), radius * 0.9f, radius * 1.9f, 0.3f);
             Fx.I.Decal(at, new Color(c.r * 0.4f, c.g * 0.4f, c.b * 0.4f, 0.5f), radius);
             foreach (var q in _squads)
                 if (!q.Dead && Overlaps(q, q.Pos, at, radius))
@@ -1276,7 +1373,7 @@ namespace Ashfall
                     if (!q.Dead && Vector2.Distance(q.Center, b.Pos) < b.Radius + q.Radius + 0.8f)
                     {
                         HurtSquad(q, q.MaxHp * b.Dmg, b.Center);
-                        Fx.I.Ring(q.Center, Art.Red, 0.4f, 2f, 0.3f);
+                        GroundRing(q.Pos, Art.Red, 0.4f, 2f, 0.3f);
                         CameraRig.I.Shake(0.2f);
                         Sfx.I.Play("slash", 0.8f, 0.1f);
                     }
@@ -1377,7 +1474,7 @@ namespace Ashfall
             else
             {
                 w = new Warning();
-                w.Rim = Marker(_world, "danger", Art.Ring, -25500);
+                w.Rim = Marker(_world, "danger", ThinRing(), -25500);
                 w.Floor = Marker(w.Rim.transform, "extent", Art.Circle, -25502);
                 w.Fill = Marker(w.Rim.transform, "timer", Art.Circle, -25501);
                 w.Floor.transform.localScale = Vector3.one * RingEdge;
@@ -1386,8 +1483,9 @@ namespace Ashfall
             w.Rim.gameObject.SetActive(true);
             w.Rim.transform.position = at;
             w.Rim.transform.localScale = Vector3.one * (radius * 2f / RingEdge);
-            w.Floor.color = new Color(c.r * 0.65f, c.g * 0.45f, c.b * 0.45f, 0.55f);
-            w.Fill.color = new Color(c.r, c.g, c.b, 0.53f);
+            // Dim, ground-hugging hazard: the squads standing in it must stay readable at phone scale.
+            w.Floor.color = new Color(c.r * 0.5f, c.g * 0.38f, c.b * 0.38f, 0.26f);
+            w.Fill.color = new Color(c.r * 0.72f, c.g * 0.72f, c.b * 0.72f, 0.3f);
             w.AtRisk = 0;
             foreach (var q in _squads) if (!q.Dead && w.Covers(q, q.Pos)) w.AtRisk |= 1 << q.Index;
             _warnings.Add(w);
@@ -1401,7 +1499,9 @@ namespace Ashfall
                     pouncer.Pos = Vector2.Lerp(from, at, 1f - (w.End - _time) / 0.22f);
                 }
                 float k = Mathf.Clamp01(1f - (w.End - _time) / duration);
-                w.Rim.color = Color.Lerp(c, Color.white, 0.18f + 0.68f * k * k * k);
+                var rim = Color.Lerp(c * 0.72f, Color.Lerp(c, Color.white, 0.3f) * 0.86f, k * k * k);
+                rim.a = 0.62f + 0.3f * k;
+                w.Rim.color = rim;
                 w.Fill.transform.localScale = Vector3.one * (RingEdge * k);
                 if (name == "SLAM") _windup = k;
                 yield return null;
@@ -1418,7 +1518,7 @@ namespace Ashfall
                 q.ClearUntil = _time + 0.65f;
                 Sfx.I.Play("evade", 0.7f, 0f, 0.35f);
                 Fx.I.Number(q.Center + Vector2.up * 0.75f, "DODGED", Clear, 0.86f);
-                Fx.I.Ring(q.Pos, Clear, q.Footprint, q.Footprint * 2.5f, 0.28f);
+                GroundRing(q.Pos, Clear, q.Footprint, q.Footprint * 2.5f, 0.28f);
             }
         }
 

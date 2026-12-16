@@ -40,7 +40,8 @@ namespace Ashfall
             _banner.rectTransform.HStretch(0.58f, 200, 0, 88);
             _banner.enableAutoSizing = true;
             _banner.fontSizeMin = 30;
-            _banner.fontSizeMax = fontSize;
+            // Banners announce, they don't cover the fight: cap at ~88 px so they stay a headline, not a wall.
+            _banner.fontSizeMax = Mathf.Min(fontSize, 88f);
             _banner.textWrappingMode = TextWrappingModes.NoWrap;
             UI.SubCanvas(_banner.rectTransform, raycast: false);
             _banner.fontStyle = FontStyles.Bold | FontStyles.Italic;

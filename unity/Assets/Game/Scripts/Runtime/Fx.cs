@@ -18,7 +18,17 @@ namespace Ashfall
             public int ActiveIdx = -1;
         }
 
-        class Txt { public TextMeshPro T; public float Life, Max; public Vector3 Vel; public bool Active; public float Scale; public bool Crit; public float Tilt; }
+        class Txt
+        {
+            public TextMeshPro T; public float Life, Max; public Vector3 Vel; public bool Active; public float Scale; public bool Crit; public float Tilt;
+            // Word callouts ("SMG!", "+20% DAMAGE!", ult names) get their own reserved, non-overlapping slots.
+            public bool Callout; public float HalfW, HalfH;
+        }
+
+        // Combat text never enters the top HUD band (zone title, loadout, boss bar) or the bottom card/airstrike band.
+        // World units at ortho size 11.5 (~105 px per unit on a 2400-tall reference).
+        const float TopReserve = 2.75f, BottomReserve = 5.3f, SideMargin = 0.2f;
+        float _yMin = -1e6f, _yMax = 1e6f, _xMin = -1e6f, _xMax = 1e6f;
 
         const int PoolSize = 900;
         const int DecalPoolSize = 160;
@@ -147,6 +157,7 @@ namespace Ashfall
                 }
                 p.Sr.color = Color.Lerp(p.C0, p.C1, k);
             }
+            UpdateTextBounds();
             for (int i = 0; i < _ts.Count; i++)
             {
                 var t = _ts[i];
@@ -154,13 +165,15 @@ namespace Ashfall
                 t.Life += dt;
                 float k = t.Life / t.Max;
                 if (k >= 1) { t.Active = false; t.T.gameObject.SetActive(false); continue; }
-                t.T.transform.position += t.Vel * dt;
+                t.T.transform.position = ClampToView(t, t.T.transform.position + t.Vel * dt);
                 t.Vel *= 1f / (1f + 4.5f * dt);
-                t.Vel.y -= 1.2f * dt;
+                if (!t.Callout) t.Vel.y -= 1.2f * dt; // callouts hold their slot instead of sagging into the next one
                 // Punch in (overshoot), settle, hold, then shrink + fade on the way out.
+                // Overshoot is modest so a fresh number never balloons over the impact flash it labels.
+                float peak = t.Crit ? 1.45f : t.Callout ? 1.15f : 1.3f;
                 float pop;
-                if (k < 0.07f) pop = Mathf.Lerp(0.3f, t.Crit ? 1.75f : 1.4f, k / 0.07f);
-                else if (k < 0.2f) pop = Mathf.Lerp(t.Crit ? 1.75f : 1.4f, 1f, (k - 0.07f) / 0.13f);
+                if (k < 0.07f) pop = Mathf.Lerp(0.3f, peak, k / 0.07f);
+                else if (k < 0.2f) pop = Mathf.Lerp(peak, 1f, (k - 0.07f) / 0.13f);
                 else if (k > 0.72f) pop = Mathf.Lerp(1f, 0.72f, (k - 0.72f) / 0.28f);
                 else pop = 1f;
                 t.T.transform.localScale = Vector3.one * t.Scale * pop;
@@ -390,32 +403,73 @@ namespace Ashfall
             return time;
         }
 
-        /// <summary>Lifts a new number above any still-young number it would overlap, so bursts of hits on one
-        /// target stack into a readable column instead of printing on top of each other. Allocation-free.</summary>
-        Vector3 Unstack(Txt self, Vector3 p)
+        void UpdateTextBounds()
         {
-            float y0 = p.y;
-            for (int pass = 0; pass < 4; pass++)
+            var gb = GameBoot.I;
+            var cam = gb != null ? gb.Cam : null;
+            if (cam == null) { _yMin = _xMin = -1e6f; _yMax = _xMax = 1e6f; return; }
+            float h = cam.orthographicSize, w = h * cam.aspect;
+            var c = cam.transform.position;
+            _yMax = c.y + h - TopReserve;
+            _yMin = c.y - h + BottomReserve;
+            _xMin = c.x - w + SideMargin;
+            _xMax = c.x + w - SideMargin;
+        }
+
+        /// <summary>Keeps a text's whole box on screen, below the top HUD band and above the bottom HUD band.</summary>
+        Vector3 ClampToView(Txt t, Vector3 p)
+        {
+            float x0 = _xMin + t.HalfW, x1 = _xMax - t.HalfW;
+            p.x = x0 > x1 ? (_xMin + _xMax) * 0.5f : Mathf.Clamp(p.x, x0, x1);
+            float y0 = _yMin + t.HalfH, y1 = _yMax - t.HalfH;
+            if (y0 < y1) p.y = Mathf.Clamp(p.y, y0, y1);
+            return p;
+        }
+
+        /// <summary>Moves a new text up (dir 1) or down (dir -1) until its box clears every obstacle box.
+        /// Callouts block everything for their whole life; young numbers block other numbers. Allocation-free.</summary>
+        Vector3 Sweep(Txt self, Vector3 p, float dir)
+        {
+            for (int pass = 0; pass < 8; pass++)
             {
                 bool moved = false;
                 for (int i = 0; i < _ts.Count; i++)
                 {
                     var o = _ts[i];
-                    if (o == self || !o.Active || o.Life > 0.5f) continue;
+                    if (o == self || !o.Active) continue;
+                    if (!o.Callout && (self.Callout || o.Life > 0.5f)) continue;
                     var op = o.T.transform.position;
-                    float s = Mathf.Max(self.Scale, o.Scale);
-                    float rowH = 0.52f * s, colW = 0.8f * s;
-                    if (Mathf.Abs(p.x - op.x) < colW && Mathf.Abs(p.y - op.y) < rowH)
+                    float gapY = self.HalfH + o.HalfH + 0.05f;
+                    if (Mathf.Abs(p.x - op.x) < self.HalfW + o.HalfW && Mathf.Abs(p.y - op.y) < gapY)
                     {
-                        p.y = op.y + rowH;
+                        p.y = op.y + dir * gapY;
                         moved = true;
                     }
                 }
                 if (!moved) break;
             }
-            // Bound the lift so a big burst never throws numbers far from their target.
-            p.y = Mathf.Min(p.y, y0 + 1.6f * Mathf.Max(0.5f, self.Scale));
             return p;
+        }
+
+        /// <summary>Finds a free slot: stack upward first; if that would run into the top HUD band, stack downward.</summary>
+        Vector3 Place(Txt self, Vector3 p)
+        {
+            p = ClampToView(self, p);
+            float y0 = p.y;
+            // Bound a number's travel so a big burst never throws it far from its target.
+            float maxMove = self.Callout ? 1e6f : 1.6f * Mathf.Max(0.5f, self.Scale);
+            var up = Sweep(self, p, 1f);
+            if (up.y + self.HalfH <= _yMax && up.y - y0 <= maxMove) return up;
+            var down = Sweep(self, p, -1f);
+            if (down.y - self.HalfH >= _yMin && y0 - down.y <= maxMove) return down;
+            up.y = Mathf.Min(up.y, y0 + maxMove);
+            return ClampToView(self, up);
+        }
+
+        static bool HasLetter(string s)
+        {
+            for (int i = 0; i < s.Length; i++) if (char.IsLetter(s[i])) return true;
+            return false;
         }
 
         public void Number(Vector3 pos, string text, Color c, float scale = 1f)
@@ -434,18 +488,31 @@ namespace Ashfall
             if (t == null) t = oldestT; // recycle the most-faded number instead of dropping the new one
 
             bool crit = text.StartsWith("CRIT", System.StringComparison.Ordinal);
+            int numLen = 0;
             if (crit && text.Length > 5 && text[4] == ' ')
+            {
+                numLen = text.Length - 5;
                 text = "<size=55%><cspace=0.08em>CRIT!</cspace></size>\n" + text.Substring(5);
+            }
+            // Word callouts (weapon pickups, buffs, ult names, status) are a separate, calmer class than numbers.
+            bool callout = !crit && HasLetter(text);
 
-            t.Active = true; t.Life = 0; t.Crit = crit;
-            t.Max = crit ? 1.2f : 1.05f;
-            t.Scale = scale * (crit ? 1.3f : 1f);
-            t.Tilt = crit ? Random.Range(-9f, 9f) : 0f;
+            t.Active = true; t.Life = 0; t.Crit = crit; t.Callout = callout;
+            t.Max = crit ? 1.1f : callout ? 1.35f : 1.0f;
+            // Size caps: callouts ~42-54 px, numbers <= ~78 px, crits <= ~76 px at a 1080-wide reference.
+            t.Scale = crit ? Mathf.Min(scale, 1f) * 1.12f
+                : callout ? Mathf.Clamp(scale * 0.7f, 0.62f, 0.8f)
+                : Mathf.Min(scale, 1.15f);
+            t.Tilt = crit ? Random.Range(-7f, 7f) : 0f;
+            int len = crit ? Mathf.Max(numLen, 3) : text.Length;
+            t.HalfW = 0.5f * len * 0.38f * t.Scale + 0.1f;
+            t.HalfH = (crit ? 0.46f : 0.3f) * t.Scale + 0.03f;
             t.T.gameObject.SetActive(true);
             t.T.text = text;
             t.T.fontSize = 6.5f;
             t.T.fontStyle = crit ? (FontStyles.Bold | FontStyles.Italic) : FontStyles.Bold;
             t.T.lineSpacing = crit ? -22f : 0f;
+            t.T.characterSpacing = callout ? 3f : 0f;
             // Bright top -> saturated bottom gradient reads as "hot" and stays legible on any floor.
             Color top, bot;
             if (crit) { top = new Color(1f, 1f, 0.82f); bot = new Color(1f, 0.42f, 0.08f); }
@@ -453,11 +520,21 @@ namespace Ashfall
             top.a = 1f; bot.a = 1f;
             t.T.colorGradient = new VertexGradient(top, top, bot, bot);
             t.T.color = Color.white;
-            t.T.sortingOrder = 32100 + (_txtSeq++ & 255); // above all world VFX (max 32767)
+            // Above all world VFX (max 32767); callouts sit above numbers so a word is never cut by a digit.
+            t.T.sortingOrder = 32100 + (callout ? 256 : 0) + (_txtSeq++ & 255);
             t.T.transform.localRotation = Quaternion.Euler(0, 0, t.Tilt);
-            float side = Random.value < 0.5f ? -1f : 1f;
-            t.T.transform.position = Unstack(t, pos + new Vector3(side * Random.Range(0.1f, 0.45f), Random.Range(-0.1f, 0.2f), 0));
-            t.Vel = new Vector3(side * Random.Range(0.6f, 1.4f), crit ? 4.2f : 3.4f, 0);
+            if (callout)
+            {
+                // Stable slot just above the event, no sideways scatter: stacked callouts read as a tidy column.
+                t.T.transform.position = Place(t, pos + new Vector3(0, 0.35f, 0));
+                t.Vel = new Vector3(0, 0.7f, 0);
+            }
+            else
+            {
+                float side = Random.value < 0.5f ? -1f : 1f;
+                t.T.transform.position = Place(t, pos + new Vector3(side * Random.Range(0.1f, 0.45f), Random.Range(-0.1f, 0.2f), 0));
+                t.Vel = new Vector3(side * Random.Range(0.6f, 1.4f), crit ? 3.6f : 3.0f, 0);
+            }
             t.T.transform.localScale = Vector3.one * t.Scale * 0.3f;
         }
     }
