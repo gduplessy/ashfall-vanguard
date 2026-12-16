@@ -90,6 +90,7 @@ namespace Ashfall
             foreach (var t in _ts) { t.Active = false; t.T.gameObject.SetActive(false); }
             for (int i = 0; i < DecalPoolSize; i++) if (_decals[i]) _decals[i].enabled = false;
             _decalCursor = 0;
+            _muzzleCount = 0;
             Ambient = false;
         }
 
@@ -124,6 +125,7 @@ namespace Ashfall
         void Update()
         {
             float dt = Time.deltaTime;
+            TickMuzzles(dt);
             for (int i = _activePs.Count - 1; i >= 0; i--)
             {
                 var p = _activePs[i];
@@ -241,24 +243,82 @@ namespace Ashfall
             Glow(pos, c * Mathf.Clamp01(0.25f + intensity * 0.18f), radius * 1.4f, life * 1.3f);
         }
 
+        // Muzzle flashes are staggered over a few frames (a ripple of fire, not one synchronized white strobe)
+        // and capped per frame so a full squad volley never blankets the troops it comes from.
+        struct PendingMuzzle { public Vector2 Pos, Dir; public float T; }
+        const int MuzzleQueueSize = 48, MuzzlePerFrame = 4;
+        readonly PendingMuzzle[] _muzzleQ = new PendingMuzzle[MuzzleQueueSize];
+        int _muzzleCount, _muzzleThisFrame;
+
         public void MuzzleFlash(Vector2 pos, Vector2 dir)
         {
+            float delay = Random.Range(0f, 0.09f);
+            if (delay < 0.015f || _muzzleCount >= MuzzleQueueSize) { EmitMuzzle(pos, dir); return; }
+            _muzzleQ[_muzzleCount++] = new PendingMuzzle { Pos = pos, Dir = dir, T = delay };
+        }
+
+        void TickMuzzles(float dt)
+        {
+            _muzzleThisFrame = 0;
+            for (int i = _muzzleCount - 1; i >= 0; i--)
+            {
+                _muzzleQ[i].T -= dt;
+                if (_muzzleQ[i].T > 0f) continue;
+                var m = _muzzleQ[i];
+                _muzzleQ[i] = _muzzleQ[--_muzzleCount];
+                EmitMuzzle(m.Pos, m.Dir);
+            }
+        }
+
+        void EmitMuzzle(Vector2 pos, Vector2 dir)
+        {
+            if (_muzzleThisFrame >= MuzzlePerFrame) return; // overdraw cap: the volley still reads through tracers
+            _muzzleThisFrame++;
             float ang = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
-            var p = Spawn(Art.Streak, Art.AdditiveHot, pos + dir * 0.15f, Vector2.zero, 0.07f, new Color(1, 0.8f, 0.4f), new Color(1, 0.4f, 0.1f, 0), 0.6f, 0.4f, 31000, 0, 0, ang);
+            float s = Random.Range(0.8f, 1.1f);
+            // Small warm amber tongue pushed ahead of the barrel so it never covers the shooter's silhouette.
+            var p = Spawn(Art.Streak, Art.Additive, pos + dir * 0.24f, Vector2.zero, 0.05f, new Color(1f, 0.7f, 0.3f, 0.85f), new Color(1f, 0.35f, 0.05f, 0), 1f, 1f, 31000, 0, 0, ang);
             p.CustomScale = true;
-            p.T.localScale = new Vector3(0.7f, 0.25f, 1);
-            Spawn(Art.Glow, Art.Additive, pos, Vector2.zero, 0.08f, new Color(1, 0.7f, 0.3f), new Color(1, 0.3f, 0, 0), 0.7f, 0.3f, 31000);
+            p.T.localScale = new Vector3(0.42f * s, 0.13f * s, 1);
+            // Pinpoint hot core (only this tiny dot drives bloom) and a faint, small warm halo.
+            Spawn(Art.Dot, Art.AdditiveHot, pos + dir * 0.12f, Vector2.zero, 0.04f, new Color(1f, 0.88f, 0.6f), new Color(1f, 0.5f, 0.1f, 0), 0.15f * s, 0.07f, 31001);
+            Spawn(Art.Glow, Art.Additive, pos + dir * 0.12f, Vector2.zero, 0.06f, new Color(1f, 0.55f, 0.2f, 0.4f), new Color(1f, 0.3f, 0f, 0), 0.42f * s, 0.26f, 30990);
         }
 
         public void Tracer(Vector2 from, Vector2 to, Color c, float speed = 38f)
         {
             var d = to - from; float dist = d.magnitude;
-            var p = Spawn(Art.Streak, Art.AdditiveHot, from, d / dist * speed, dist / speed, c, c, 0.22f, 0.22f, 31000);
-            p.Stretch = true;
+            if (dist < 0.01f || speed <= 0f) return;
+            var dirn = d / dist;
+            if (dist > 14f)
+            {
+                // Long screen-crossing passes (airstrike jets) keep their bold contrail look.
+                var jet = Spawn(Art.Streak, Art.AdditiveHot, from, dirn * speed, dist / speed, c, c, 0.22f, 0.22f, 31000);
+                jet.Stretch = true;
+                return;
+            }
+            // Gun rounds: slim fixed-length needles (no speed-stretched blobs), so individual shots read as
+            // bullets travelling to a target instead of fat glowing bars over the squad.
+            float ang = Mathf.Atan2(dirn.y, dirn.x) * Mathf.Rad2Deg;
+            float len = Mathf.Min(0.95f, 0.3f + dist * 0.07f);
+            float life = Mathf.Max(0.03f, (dist - len * 0.5f) / speed);
+            var start = from + dirn * (len * 0.5f);
+            var body = Spawn(Art.Streak, Art.Additive, start, dirn * speed, life, new Color(c.r, c.g * 0.92f, c.b * 0.75f, 0.85f), new Color(c.r, c.g * 0.8f, c.b * 0.5f, 0.55f), 1f, 1f, 31000, 0, 0, ang);
+            body.CustomScale = true;
+            body.T.localScale = new Vector3(len, 0.1f, 1);
+            var core = Spawn(Art.Streak, Art.AdditiveHot, start + dirn * (len * 0.2f), dirn * speed, life, new Color(1f, 0.95f, 0.82f, 0.9f), new Color(1f, 0.9f, 0.7f, 0.6f), 1f, 1f, 31001, 0, 0, ang);
+            core.CustomScale = true;
+            core.T.localScale = new Vector3(len * 0.45f, 0.04f, 1);
         }
 
         public void Sparks(Vector2 pos, int n, Color c)
         {
+            // Small-count sparks are bullet impacts: a crisp, tiny, sub-bloom hit pop marks exactly where the round landed.
+            if (n <= 4)
+            {
+                Spawn(Art.Glow, Art.Additive, pos, Vector2.zero, 0.08f, new Color(c.r, c.g, c.b, 0.6f), new Color(c.r, c.g * 0.5f, 0f, 0), 0.5f, 0.22f, 31020);
+                Spawn(Art.Dot, Art.Additive, pos, Vector2.zero, 0.05f, new Color(1f, 0.97f, 0.88f, 0.95f), new Color(1f, 0.8f, 0.5f, 0), 0.2f, 0.08f, 31021);
+            }
             for (int i = 0; i < n; i++)
             {
                 var v = Random.insideUnitCircle.normalized * Random.Range(2f, 7f) + Vector2.up * 1.5f;
