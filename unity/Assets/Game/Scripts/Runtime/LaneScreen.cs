@@ -74,11 +74,10 @@ namespace Ashfall
         // ---------- Entities ----------
         class Zombie
         {
-            public string Kind; public Transform T; public SpriteRenderer Sr, Shadow, Aura, Rim, Foot; public Vector2 Pos;
+            public string Kind; public Transform T; public SpriteRenderer Sr, Shadow, Aura; public Vector2 Pos;
             public float Hp, MaxHp, Walk, Weight, Radius, Height, Phase, Flash, SpitT;
-            public bool Boss, Elite, LeapStarted, Dying, Flanking; public float BossState, DeathT, DeathDir, DeathDist; public Color BaseTint = Color.white, RimCol = Color.white;
-            // Cool steel backing halo lifts the silhouette off the asphalt; road-edge flares warm it toward red.
-            public void SetBacklight(float curb) => Shadow.color = new Color(0.34f + 0.66f * curb, 0.5f - 0.41f * curb, 0.78f - 0.74f * curb, 0.2f + 0.18f * curb);
+            public bool Boss, Elite, LeapStarted, Dying, Flanking; public float BossState, DeathT, DeathDir, DeathDist; public Color BaseTint = Color.white;
+            public void SetBacklight(float curb) => Shadow.color = new Color(1f, 0.09f, 0.04f, 0.22f + 0.16f * curb);
 
             public void ResetForPool()
             {
@@ -88,8 +87,6 @@ namespace Ashfall
                 if (Sr != null) { Sr.enabled = false; Sr.color = Color.white; Sr.flipX = false; }
                 if (Shadow != null) Shadow.enabled = false;
                 if (Aura != null) Aura.enabled = false;
-                if (Rim != null) Rim.enabled = false;
-                if (Foot != null) Foot.enabled = false;
             }
         }
         class Barrel { public Transform T; public SpriteRenderer Sr; public float Hp, MaxHp, Flash; public bool Detonated; public Color BaseTint = Color.white; }
@@ -550,13 +547,11 @@ namespace Ashfall
                 z.Sr = go.AddComponent<SpriteRenderer>(); z.Sr.sharedMaterial = Art.Lit;
                 z.Shadow = new GameObject("sh").AddComponent<SpriteRenderer>();
                 z.Shadow.transform.SetParent(go.transform, false);
-                LaneRim.Create(z.T, out z.Rim, out z.Foot);
             }
             z.Kind = kind; z.Phase = R(0, 10); z.Elite = elite; z.Boss = false; z.LeapStarted = false; z.Dying = false; z.Flash = 0f; z.BossState = 0f; z.DeathT = 0f;
             z.Sr.sprite = Art.ZombieSprite(kind, out z.BaseTint);
             bool backlit = !elite && kind != "brute";
-            // Full-brightness midtones: the dark sprites already sit low on the asphalt's value range.
-            if (!elite) z.BaseTint = backlit ? Color.white : new Color(1f, 0.86f, 0.78f);
+            if (!elite) z.BaseTint = backlit ? new Color(1f, 0.93f, 0.84f) : new Color(1f, 0.75f, 0.66f);
             if (elite) z.BaseTint = Color.Lerp(z.BaseTint, new Color(1f, 0.65f, 0.25f), 0.55f);
             z.Sr.color = z.BaseTint;
             z.Sr.flipX = _rng.Next(2) == 0;
@@ -580,14 +575,22 @@ namespace Ashfall
             float sc = hgt / size.y;
             z.T.localScale = Vector3.one * sc;
             float sw = size.x * 0.7f;
-            // Every attacker: lighter backing halo behind, dark contact shadow under the feet, crisp rim on the edge.
+            // Reuse the pooled shadow pass to silhouette small attackers against the wet road.
             var sh = z.Shadow;
-            sh.sprite = Art.Glow; sh.sharedMaterial = Art.Additive; sh.sortingOrder = -28001;
-            sh.transform.localPosition = Vector3.up * (size.y * 0.56f);
-            sh.transform.localScale = backlit ? new Vector3(size.y * 1.35f, size.y * 1.65f, 1f) : new Vector3(size.y * 1.1f, size.y * 1.3f, 1f);
-            z.SetBacklight(flankAt > 0f ? 1f : 0f);
-            z.RimCol = elite ? LaneRim.Hot : LaneRim.Cool;
-            LaneRim.Fit(z.Sr, z.Rim, z.Foot, sc, sw, LaneRim.Thickness, z.RimCol);
+            if (backlit)
+            {
+                sh.sprite = Art.Glow; sh.sharedMaterial = Art.Additive; sh.sortingOrder = -28001;
+                sh.transform.localPosition = Vector3.up * (size.y * 0.56f);
+                sh.transform.localScale = new Vector3(size.y * 1.35f, size.y * 1.65f, 1f);
+                z.SetBacklight(flankAt > 0f ? 1f : 0f);
+            }
+            else
+            {
+                sh.sprite = Art.Shadow; sh.sharedMaterial = Art.Unlit; sh.sortingOrder = -28000;
+                sh.color = new Color(0, 0, 0, 0.5f);
+                sh.transform.localPosition = Vector3.zero;
+                sh.transform.localScale = new Vector3(sw, sw * 0.3f, 1f);
+            }
             if (elite)
             {
                 if (z.Aura == null)
@@ -1035,11 +1038,8 @@ namespace Ashfall
             z.Boss = true;
             z.MaxHp = z.Hp = CombatTuning.LaneAlphaHp(_level.Level) * (_endless ? (HpMult / Mathf.Max(0.01f, Campaign.EnemyHpScale(_level.Level))) : 1f);
             z.Walk = 0.9f; z.Weight = 0; z.Radius = 1.6f; z.Height = 5f;
-            float bossScale = 5f / z.Sr.sprite.bounds.size.y;
-            z.T.localScale = Vector3.one * bossScale;
+            z.T.localScale = Vector3.one * (5f / z.Sr.sprite.bounds.size.y);
             z.Sr.flipX = false;
-            z.RimCol = LaneRim.Boss;
-            LaneRim.Fit(z.Sr, z.Rim, z.Foot, bossScale, z.Sr.sprite.bounds.size.x * 0.7f, LaneRim.BossThickness, z.RimCol);
             _boss = z;
             _bossBar.fillAmount = 1f;
             _bossPanel.gameObject.SetActive(true);
@@ -1728,8 +1728,7 @@ namespace Ashfall
                 b.Sr.sprite = rocket ? Art.Glow : Art.Streak;
                 b.T.localScale = rocket ? new Vector3(0.45f, 0.45f, 1) : rail ? new Vector3(1.4f, 0.15f, 1) : new Vector3(0.44f + w.Speed * 0.011f, 0.095f, 1);
                 b.T.rotation = Quaternion.Euler(0, 0, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg);
-                // Cap stacked HDR flashes: shotgun pellets from one muzzle used to sum into a white-hot blob over the front rank.
-                if (r < Mathf.Min(3, 6 / groups)) Fx.I.MuzzleFlash(from, dir);
+                if (r < 6 / groups) Fx.I.MuzzleFlash(from, dir);
             }
             _shooter = (_shooter + 1) % vis;
             string sfxKey = w.Mode == WeaponMode.Shotgun ? "shotgun" : w.Mode == WeaponMode.Rail ? "laser" : w.Splash > 0 ? "boom" : w.Tier >= 3 ? "mg" : "shot";
@@ -2060,7 +2059,6 @@ namespace Ashfall
             z.Sr.color = Color.white;
             if (z.Shadow != null) z.Shadow.enabled = false;
             if (z.Aura != null) z.Aura.enabled = false;
-            LaneRim.Hide(z.Rim, z.Foot);
             _dyingZombies.Add(z);
         }
 
@@ -2070,9 +2068,7 @@ namespace Ashfall
             c.Label.SetText("{0}", Mathf.CeilToInt(Mathf.Max(0, c.Hp)));
             if (c.Hp > 0) return;
             ApplyReward(c.Reward, c.T.position, c.WeaponIndex);
-            // Crates burst right over the front ranks: keep the white-hot core small so the squad and pickup callout stay readable.
-            Fx.I.Explosion((Vector2)c.T.position + Vector2.up * 0.5f, 0.48f, RewardInfo[c.Reward].col);
-            Fx.I.Ring((Vector2)c.T.position + Vector2.up * 0.5f, RewardInfo[c.Reward].col, 0.4f, 3.2f, 0.35f);
+            Fx.I.Explosion((Vector2)c.T.position + Vector2.up * 0.5f, 0.8f, RewardInfo[c.Reward].col);
             for (int i = 0; i < 12; i++) Fx.I.Debris((Vector2)c.T.position + Vector2.up * 0.5f, new Color(0.45f, 0.32f, 0.2f));
             Sfx.I.Play("boom", 0.5f, 0.1f);
             Destroy(c.T.gameObject);
@@ -2247,7 +2243,6 @@ namespace Ashfall
                 }
                 z.Pos = p;
                 z.Sr.color = Color.Lerp(z.BaseTint, Color.white, z.Flash);
-                LaneRim.Tick(z.Rim, z.RimCol, z.Flash);
                 float bob = Mathf.Sin(Time.time * 6f + z.Phase) * 0.04f;
                 z.T.position = new Vector3(p.x, p.y + bob, 0);
                 z.Sr.sortingOrder = Mathf.RoundToInt(-p.y * 100);
@@ -2346,7 +2341,6 @@ namespace Ashfall
             z.T.position = p;
             z.Flash = Mathf.Max(0, z.Flash - dt * 8);
             z.Sr.color = Color.Lerp(z.BaseTint, new Color(1f, 0.4f, 0.4f), z.Flash);
-            LaneRim.Tick(z.Rim, z.RimCol, z.Flash * 0.6f);
             z.Sr.sortingOrder = Mathf.RoundToInt(-p.y * 100);
             _bossBar.fillAmount = Mathf.Lerp(_bossBar.fillAmount, Mathf.Clamp01(z.Hp / z.MaxHp), dt * 10);
         }
