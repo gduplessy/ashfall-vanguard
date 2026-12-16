@@ -74,9 +74,9 @@ namespace Ashfall
         // ---------- Entities ----------
         class Zombie
         {
-            public string Kind; public Transform T; public SpriteRenderer Sr, Shadow, Aura; public Vector2 Pos;
+            public string Kind; public Transform T; public SpriteRenderer Sr, Shadow, Aura, Rim, Foot; public Vector2 Pos;
             public float Hp, MaxHp, Walk, Weight, Radius, Height, Phase, Flash, SpitT;
-            public bool Boss, Elite, LeapStarted, Dying, Flanking; public float BossState, DeathT, DeathDir, DeathDist; public Color BaseTint = Color.white;
+            public bool Boss, Elite, LeapStarted, Dying, Flanking; public float BossState, DeathT, DeathDir, DeathDist; public Color BaseTint = Color.white, RimCol = Color.white;
             public void SetBacklight(float curb) => Shadow.color = new Color(1f, 0.09f, 0.04f, 0.22f + 0.16f * curb);
 
             public void ResetForPool()
@@ -87,6 +87,7 @@ namespace Ashfall
                 if (Sr != null) { Sr.enabled = false; Sr.color = Color.white; Sr.flipX = false; }
                 if (Shadow != null) Shadow.enabled = false;
                 if (Aura != null) Aura.enabled = false;
+                LaneRim.Hide(Rim, Foot);
             }
         }
         class Barrel { public Transform T; public SpriteRenderer Sr; public float Hp, MaxHp, Flash; public bool Detonated; public Color BaseTint = Color.white; }
@@ -124,6 +125,9 @@ namespace Ashfall
         readonly SpriteRenderer[] _shoulderLights = new SpriteRenderer[MaxFigures];
         readonly SpriteRenderer[] _figShadows = new SpriteRenderer[MaxFigures];
         SpriteRenderer _squadShadow, _aimLight;
+        // Tracers glow amber below bloom-white and travel under the units, so the squad is never buried in streaks.
+        Material _tracerMat;
+        const int TracerOrder = -27940;
         Vector2 _aimFocus; bool _aimHasTarget; float _aimAngle, _aimLen = 6f, _aimFade;
         Vector2 _rankExtent;
         Vector2 _roadblockEdge;
@@ -250,6 +254,7 @@ namespace Ashfall
         {
             _pause?.Dispose();
             if (_world) Destroy(_world.gameObject);
+            if (_tracerMat) Destroy(_tracerMat);
             if (GameBoot.I && GameBoot.I.IsActiveScreen(this))
             {
                 if (CameraRig.I) { CameraRig.I.Drift = false; CameraRig.I.ResetPos(); }
@@ -323,12 +328,10 @@ namespace Ashfall
             {
                 var go = new GameObject("soldier"); go.transform.SetParent(_world, false);
                 var sr = go.AddComponent<SpriteRenderer>(); sr.sharedMaterial = Art.Lit;
-                // Reuse the second renderer for a light on the unit. A single sort layer
-                // keeps the lights together, below the rescue crew and roadblocks.
-                var light = new GameObject("squad stripe").AddComponent<SpriteRenderer>();
-                light.transform.SetParent(go.transform, false);
-                light.sprite = Art.Streak; light.sharedMaterial = Art.Additive; light.sortingOrder = 790;
-                _shoulderLights[i] = light;
+                // Directional cyan rim light, drawn one sort step behind its own soldier so it edges
+                // the head and shoulders against the asphalt and against the rank behind. Replaces the
+                // old additive shoulder stripe that bloomed into a white bar over every unit.
+                _shoulderLights[i] = LaneRim.CreateRim(go.transform, 0);
                 // Per-soldier contact shadow, pooled with the figure.
                 var feet = new GameObject("feet shadow").AddComponent<SpriteRenderer>();
                 feet.transform.SetParent(go.transform, false);
@@ -360,10 +363,12 @@ namespace Ashfall
             _countLbl.fontSize = 7; _countLbl.color = new Color(0.8f, 0.97f, 1f);
             _countPill = pill; _countEdge = edge; _countIcon = ico;
 
+            _tracerMat = new Material(Art.Additive);
+            _tracerMat.SetFloat("_Intensity", 2.4f);
             for (int i = 0; i < 360; i++)
             {
                 var go = new GameObject("b"); go.transform.SetParent(_world, false);
-                var sr = go.AddComponent<SpriteRenderer>(); sr.sprite = Art.Streak; sr.sharedMaterial = Art.AdditiveHot; sr.sortingOrder = 30000;
+                var sr = go.AddComponent<SpriteRenderer>(); sr.sprite = Art.Streak; sr.sharedMaterial = _tracerMat; sr.sortingOrder = TracerOrder;
                 go.SetActive(false);
                 _bullets.Add(new Bullet { T = go.transform, Sr = sr });
             }
@@ -547,6 +552,8 @@ namespace Ashfall
                 z.Sr = go.AddComponent<SpriteRenderer>(); z.Sr.sharedMaterial = Art.Lit;
                 z.Shadow = new GameObject("sh").AddComponent<SpriteRenderer>();
                 z.Shadow.transform.SetParent(go.transform, false);
+                z.Rim = LaneRim.CreateRim(z.T, LaneRim.EnemyOrder);
+                z.Foot = LaneRim.CreateFoot(z.T);
             }
             z.Kind = kind; z.Phase = R(0, 10); z.Elite = elite; z.Boss = false; z.LeapStarted = false; z.Dying = false; z.Flash = 0f; z.BossState = 0f; z.DeathT = 0f;
             z.Sr.sprite = Art.ZombieSprite(kind, out z.BaseTint);
@@ -591,6 +598,11 @@ namespace Ashfall
                 sh.transform.localPosition = Vector3.zero;
                 sh.transform.localScale = new Vector3(sw, sw * 0.3f, 1f);
             }
+            // Directional rim on the lit edge + a dark contact shadow, so attackers pop off the asphalt.
+            z.RimCol = elite ? LaneRim.EnemyHot : LaneRim.EnemyCool;
+            LaneRim.Fit(z.Sr, z.Rim, sc, LaneRim.EnemyLift, LaneRim.EnemyWrap, z.RimCol);
+            if (backlit) LaneRim.FitFoot(z.Foot, sw * 1.05f, 0.6f);
+            else if (z.Foot != null) z.Foot.enabled = false;
             if (elite)
             {
                 if (z.Aura == null)
@@ -1038,8 +1050,11 @@ namespace Ashfall
             z.Boss = true;
             z.MaxHp = z.Hp = CombatTuning.LaneAlphaHp(_level.Level) * (_endless ? (HpMult / Mathf.Max(0.01f, Campaign.EnemyHpScale(_level.Level))) : 1f);
             z.Walk = 0.9f; z.Weight = 0; z.Radius = 1.6f; z.Height = 5f;
-            z.T.localScale = Vector3.one * (5f / z.Sr.sprite.bounds.size.y);
+            float bossScale = 5f / z.Sr.sprite.bounds.size.y;
+            z.T.localScale = Vector3.one * bossScale;
             z.Sr.flipX = false;
+            z.RimCol = LaneRim.Boss;
+            LaneRim.Fit(z.Sr, z.Rim, bossScale, LaneRim.BossLift, LaneRim.BossWrap, z.RimCol);
             _boss = z;
             _bossBar.fillAmount = 1f;
             _bossPanel.gameObject.SetActive(true);
@@ -1307,9 +1322,8 @@ namespace Ashfall
             }
         }
 
-        static readonly Color MarchBlue = new Color(0.1f, 0.78f, 1f, 0.6f);
-        static readonly Color JoinGreen = new Color(0.22f, 1f, 0.36f, 0.8f);
-        static readonly Color LossRed = new Color(1f, 0.08f, 0.025f, 0.87f);
+        // Squad figures render ~20% larger than the original art scale so each survivor reads at phone size.
+        const float UnitScale = 1.2f;
 
         // Show the real headcount, including reserves above the renderer cap.
         // Coalesce hits within the damage-number window without cancelling a pickup.
@@ -1417,9 +1431,10 @@ namespace Ashfall
             float fade = Mathf.Clamp01((1f - t) * 2f);
             sr.sortingOrder = 780;
             sr.color = new Color(1f, 0.34f, 0.24f, fade);
-            Color signal = LossRed;
+            Color signal = LaneRim.SquadLoss;
             signal.a *= fade;
             _shoulderLights[i].color = signal;
+            _shoulderLights[i].sortingOrder = 779;
             _figShadows[i].color = new Color(1f, 1f, 1f, 0.7f * fade * fade);
         }
 
@@ -1440,8 +1455,9 @@ namespace Ashfall
             var cam = GameBoot.I.Cam;
             float halfView = cam.orthographicSize * cam.aspect;
             float dock = Mathf.InverseLerp(-4.9f, MinSquadY, _squadY);
-            var pitch = new Vector2(0.76f * (1f - 0.17f * curb) * (1f + 0.1f * _surge + 0.13f * beat),
-                Mathf.Lerp(0.54f, 0.415f, dock) * (1f + 0.105f * beat));
+            // Slightly looser ranks for the larger figures, so the rim lights can separate neighbours.
+            var pitch = new Vector2(0.8f * (1f - 0.17f * curb) * (1f + 0.1f * _surge + 0.13f * beat),
+                Mathf.Lerp(0.6f, 0.465f, dock) * (1f + 0.105f * beat));
             var span = Vector2.Scale(_rankExtent, pitch);
             float room = Mathf.Max(0f, halfView - span.x - 0.48f);
             var origin = new Vector2(Mathf.Clamp(center, -room, room), _squadY + dock * _rankExtent.y * 0.27f);
@@ -1459,8 +1475,10 @@ namespace Ashfall
             float lean = Mathf.Clamp(_bank * 2.2f, -1f, 1f);
             float turn = Mathf.Abs(lean), side = Mathf.Sign(lean);
             _squadRim.enabled = visible > 0 || beat < 0f;
-            _squadRim.color = Color.Lerp(new Color(0.04f, 0.66f, 1f, 0.16f),
-                beat < 0f ? new Color(1f, 0.06f, 0.02f, 0.49f) : new Color(0.1f, 1f, 0.45f, 0.36f), Mathf.Abs(beat));
+            // Quiet perimeter: the per-unit rims carry readability now, so the ring (and its red loss
+            // flash) stays below bloom instead of a glaring disc around the squad.
+            _squadRim.color = Color.Lerp(new Color(0.04f, 0.66f, 1f, 0.085f),
+                beat < 0f ? new Color(1f, 0.12f, 0.04f, 0.22f) : new Color(0.1f, 1f, 0.45f, 0.24f), Mathf.Abs(beat));
             _squadRim.transform.SetPositionAndRotation(new Vector3(origin.x, origin.y + 0.12f, 0), Quaternion.Euler(0, 0, -lean * 9f));
             _squadRim.transform.localScale = new Vector3(diameter, haloHeight, 1f);
             for (int i = 0; i < _turnTrails.Length; i++)
@@ -1498,16 +1516,13 @@ namespace Ashfall
                     bool rig = share < _marchStats.HeavyShare * 0.45f;
                     bool brawler = !rig && share < _marchStats.HeavyShare * 0.45f + _marchStats.MeleeShare;
                     sr.sprite = rig ? _sprRig : (brawler ? _sprBrawl : _sprMarks);
-                    float height = rig ? 1.07f : brawler ? 0.9f : 1.17f;
+                    // Survivors read at phone size: ~20% taller than before, still inside the road.
+                    float height = (rig ? 1.07f : brawler ? 0.9f : 1.17f) * UnitScale;
                     Vector3 size = sr.sprite.bounds.size;
-                    sr.transform.localScale = Vector3.one * (height / size.y);
+                    float unit = height / size.y;
+                    sr.transform.localScale = Vector3.one * unit;
                     sr.flipX = rankIndex % 2 == 0 && !rig;
-                    var stripe = _shoulderLights[i].transform;
-                    float shoulder = rig ? 0.61f : brawler ? 0.8f : 0.65f;
-                    float dx = brawler ? (sr.flipX ? 0.07f : -0.07f) : 0f;
-                    stripe.localPosition = new Vector3(dx * size.y, shoulder * size.y, 0f);
-                    // A slim, crisp shoulder rim reads as a cool accent instead of a blue blob over the head.
-                    stripe.localScale = new Vector3(size.x * 0.64f, size.y * 0.115f, 1f);
+                    LaneRim.Fit(sr, _shoulderLights[i], unit, LaneRim.SquadLift, LaneRim.SquadWrap, LaneRim.Squad);
                     var feet = _figShadows[i];
                     feet.transform.localPosition = new Vector3(0f, size.y * 0.02f, 0f);
                     feet.transform.localScale = new Vector3(size.x * (rig ? 0.95f : 0.82f), size.x * 0.3f, 1f);
@@ -1543,9 +1558,12 @@ namespace Ashfall
                 float step = sr.sprite == _sprRig ? 0f : Mathf.Sin(stride + rankIndex * 2.4f);
                 sr.transform.SetPositionAndRotation(new Vector3(draw.x, draw.y + Mathf.Abs(step) * 0.067f, 0),
                     Quaternion.Euler(0f, 0f, angle + step * 2.8f));
-                sr.sortingOrder = Mathf.RoundToInt(-draw.y * 100);
+                int order = Mathf.RoundToInt(-draw.y * 100);
+                sr.sortingOrder = order;
                 sr.color = Color.Lerp(cloth, new Color(0.73f, 1f, 0.74f), join);
-                _shoulderLights[i].color = Color.Lerp(MarchBlue, JoinGreen, join);
+                var rimLight = _shoulderLights[i];
+                rimLight.sortingOrder = order - 1;
+                rimLight.color = Color.Lerp(LaneRim.Squad, LaneRim.SquadJoin, join);
             }
             if (_shieldT > 0 && Random.value < 0.3f) Fx.I.Ring(SquadPos + Vector2.up * 0.4f, new Color(0.4f, 0.7f, 1f), CrowdRadius * 2, CrowdRadius * 2.4f, 0.3f);
             UpdateLaneLights(dt, origin, span, visible);
@@ -1726,9 +1744,12 @@ namespace Ashfall
                 // Slim, slightly amber tracers stay as individual rounds instead of blooming into white bars.
                 b.Sr.color = rocket ? w.Col : new Color(w.Col.r, w.Col.g * 0.9f, w.Col.b * 0.72f, 0.8f);
                 b.Sr.sprite = rocket ? Art.Glow : Art.Streak;
+                b.Sr.sharedMaterial = rocket ? Art.AdditiveHot : _tracerMat;
+                b.Sr.sortingOrder = rocket ? 30000 : TracerOrder;
                 b.T.localScale = rocket ? new Vector3(0.45f, 0.45f, 1) : rail ? new Vector3(1.4f, 0.15f, 1) : new Vector3(0.44f + w.Speed * 0.011f, 0.095f, 1);
                 b.T.rotation = Quaternion.Euler(0, 0, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg);
-                if (r < 6 / groups) Fx.I.MuzzleFlash(from, dir);
+                // Cap stacked flashes per volley so pellets from one rank never sum into a white blob over the squad.
+                if (r < Mathf.Min(3, 6 / groups)) Fx.I.MuzzleFlash(from, dir);
             }
             _shooter = (_shooter + 1) % vis;
             string sfxKey = w.Mode == WeaponMode.Shotgun ? "shotgun" : w.Mode == WeaponMode.Rail ? "laser" : w.Splash > 0 ? "boom" : w.Tier >= 3 ? "mg" : "shot";
@@ -2059,6 +2080,7 @@ namespace Ashfall
             z.Sr.color = Color.white;
             if (z.Shadow != null) z.Shadow.enabled = false;
             if (z.Aura != null) z.Aura.enabled = false;
+            LaneRim.Hide(z.Rim, z.Foot);
             _dyingZombies.Add(z);
         }
 
@@ -2243,6 +2265,7 @@ namespace Ashfall
                 }
                 z.Pos = p;
                 z.Sr.color = Color.Lerp(z.BaseTint, Color.white, z.Flash);
+                LaneRim.Tick(z.Rim, z.RimCol, z.Flash);
                 float bob = Mathf.Sin(Time.time * 6f + z.Phase) * 0.04f;
                 z.T.position = new Vector3(p.x, p.y + bob, 0);
                 z.Sr.sortingOrder = Mathf.RoundToInt(-p.y * 100);
@@ -2341,6 +2364,7 @@ namespace Ashfall
             z.T.position = p;
             z.Flash = Mathf.Max(0, z.Flash - dt * 8);
             z.Sr.color = Color.Lerp(z.BaseTint, new Color(1f, 0.4f, 0.4f), z.Flash);
+            LaneRim.Tick(z.Rim, z.RimCol, z.Flash * 0.6f);
             z.Sr.sortingOrder = Mathf.RoundToInt(-p.y * 100);
             _bossBar.fillAmount = Mathf.Lerp(_bossBar.fillAmount, Mathf.Clamp01(z.Hp / z.MaxHp), dt * 10);
         }
