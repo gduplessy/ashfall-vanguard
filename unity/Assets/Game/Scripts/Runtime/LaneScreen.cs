@@ -328,10 +328,10 @@ namespace Ashfall
             {
                 var go = new GameObject("soldier"); go.transform.SetParent(_world, false);
                 var sr = go.AddComponent<SpriteRenderer>(); sr.sharedMaterial = Art.Lit;
-                // Directional cyan rim light, drawn one sort step behind its own soldier so it edges
-                // the head and shoulders against the asphalt and against the rank behind. Replaces the
+                // Directional cyan rim light, drawn in one band below every squad body so it edges
+                // the head and shoulders against the asphalt without painting over the rank behind. Replaces the
                 // old additive shoulder stripe that bloomed into a white bar over every unit.
-                _shoulderLights[i] = LaneRim.CreateRim(go.transform, 0);
+                _shoulderLights[i] = LaneRim.CreateRim(go.transform, LaneRim.SquadOrder);
                 // Per-soldier contact shadow, pooled with the figure.
                 var feet = new GameObject("feet shadow").AddComponent<SpriteRenderer>();
                 feet.transform.SetParent(go.transform, false);
@@ -558,7 +558,7 @@ namespace Ashfall
             z.Kind = kind; z.Phase = R(0, 10); z.Elite = elite; z.Boss = false; z.LeapStarted = false; z.Dying = false; z.Flash = 0f; z.BossState = 0f; z.DeathT = 0f;
             z.Sr.sprite = Art.ZombieSprite(kind, out z.BaseTint);
             bool backlit = !elite && kind != "brute";
-            if (!elite) z.BaseTint = backlit ? new Color(1f, 0.93f, 0.84f) : new Color(1f, 0.75f, 0.66f);
+            if (!elite) z.BaseTint = backlit ? new Color(1f, 0.93f, 0.84f) : new Color(1f, 0.87f, 0.79f);
             if (elite) z.BaseTint = Color.Lerp(z.BaseTint, new Color(1f, 0.65f, 0.25f), 0.55f);
             z.Sr.color = z.BaseTint;
             z.Sr.flipX = _rng.Next(2) == 0;
@@ -1562,7 +1562,7 @@ namespace Ashfall
                 sr.sortingOrder = order;
                 sr.color = Color.Lerp(cloth, new Color(0.73f, 1f, 0.74f), join);
                 var rimLight = _shoulderLights[i];
-                rimLight.sortingOrder = order - 1;
+                rimLight.sortingOrder = LaneRim.SquadOrder;
                 rimLight.color = Color.Lerp(LaneRim.Squad, LaneRim.SquadJoin, join);
             }
             if (_shieldT > 0 && Random.value < 0.3f) Fx.I.Ring(SquadPos + Vector2.up * 0.4f, new Color(0.4f, 0.7f, 1f), CrowdRadius * 2, CrowdRadius * 2.4f, 0.3f);
