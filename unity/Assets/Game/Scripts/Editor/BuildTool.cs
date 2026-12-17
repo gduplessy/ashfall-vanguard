@@ -13,12 +13,14 @@ using UnityEngine.Rendering.Universal;
 /// Batch entry points:
 ///   Unity -batchmode -quit -projectPath unity -executeMethod BuildTool.Setup
 ///   Unity -batchmode -quit -projectPath unity -executeMethod BuildTool.BuildAndroid
+///   Unity -batchmode -quit -projectPath unity -buildTarget iOS -executeMethod BuildTool.BuildIOS
 /// </summary>
 public static class BuildTool
 {
     const string ScenePath = "Assets/Game/Scenes/Main.unity";
     const string ApkPath = "../Builds/AshfallVanguard.apk";
     const string AabPath = "../Builds/AshfallVanguard.aab";
+    const string BundleId = "com.punchdev.vanguard";
 
     [MenuItem("Ashfall/Setup Project")]
     public static void Setup()
@@ -26,7 +28,7 @@ public static class BuildTool
         ImportTmpEssentials();
         CreateMaterials();
         CreateScene();
-        ConfigurePlayer();
+        ConfigurePlayer(EditorUserBuildSettings.activeBuildTarget);
         ConfigureUrp();
         AssetDatabase.SaveAssets();
         Debug.Log("[Ashfall] Setup complete");
@@ -35,10 +37,10 @@ public static class BuildTool
     [MenuItem("Ashfall/Build Android APK")]
     public static void BuildAndroid()
     {
-        ConfigurePlayer();
-        ConfigureUrp();
         if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
             EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android);
+        ConfigurePlayer(BuildTarget.Android);
+        ConfigureUrp();
         EditorUserBuildSettings.buildAppBundle = false;
         PlayerSettings.Android.useCustomKeystore = false;
         PlayerSettings.Android.minifyRelease = false;
@@ -55,11 +57,32 @@ public static class BuildTool
         if (Application.isBatchMode) EditorApplication.Exit(s.result == BuildResult.Succeeded ? 0 : 1);
     }
 
+    [MenuItem("Ashfall/Export iOS Xcode Project")]
+    public static void BuildIOS()
+    {
+        if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.iOS)
+            throw new BuildFailedException("Switch the active build target to iOS before exporting.");
+
+        ConfigurePlayer(BuildTarget.iOS);
+        ConfigureUrp();
+        var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+        {
+            scenes = new[] { ScenePath },
+            locationPathName = Path.GetFullPath("../Builds/iOS"),
+            target = BuildTarget.iOS,
+            options = BuildOptions.None,
+        });
+        var s = report.summary;
+        Debug.Log($"[Ashfall] iOS export {s.result}: {s.outputPath}, {s.totalErrors} errors, {s.totalTime}");
+        if (s.result != BuildResult.Succeeded)
+            throw new BuildFailedException($"iOS export {s.result}");
+    }
+
     /// <summary>Windows player used only by the gauntlet capture harness (tools/gauntlet). Run with -shots &lt;dir&gt;.</summary>
     [MenuItem("Ashfall/Build Shots Player (Windows)")]
     public static void BuildShots()
     {
-        ConfigurePlayer();
+        ConfigurePlayer(BuildTarget.StandaloneWindows64);
         ConfigureUrp();
         if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64)
             EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Standalone, BuildTarget.StandaloneWindows64);
@@ -99,10 +122,10 @@ public static class BuildTool
             return;
         }
 
-        ConfigurePlayer();
-        ConfigureUrp();
         if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
             EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android);
+        ConfigurePlayer(BuildTarget.Android);
+        ConfigureUrp();
 
         BuildResult result = BuildResult.Failed;
         try
@@ -141,9 +164,6 @@ public static class BuildTool
         string ver = File.Exists(versionFile) ? File.ReadAllText(versionFile).Trim() : "0.1.0";
         if (string.IsNullOrEmpty(ver)) ver = "0.1.0";
         PlayerSettings.bundleVersion = ver;
-        string vcRaw = Environment.GetEnvironmentVariable("ANDROID_VERSION_CODE");
-        if (!string.IsNullOrWhiteSpace(vcRaw) && int.TryParse(vcRaw.Trim(), out int vc) && vc > 0)
-            PlayerSettings.Android.bundleVersionCode = vc;
     }
 
     static void ImportTmpEssentials()
@@ -182,31 +202,68 @@ public static class BuildTool
         EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
     }
 
-    static void ConfigurePlayer()
+    static void ConfigureAndroid()
     {
         var android = NamedBuildTarget.Android;
-        PlayerSettings.companyName = "punchdev";
-        PlayerSettings.productName = "Ashfall Vanguard";
-        PlayerSettings.SetApplicationIdentifier(android, "com.punchdev.vanguard");
-        ApplyVersioning();
-        PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
+        PlayerSettings.SetApplicationIdentifier(android, BundleId);
+        if (int.TryParse(Environment.GetEnvironmentVariable("ANDROID_VERSION_CODE"), out int vc) && vc > 0)
+            PlayerSettings.Android.bundleVersionCode = vc;
         PlayerSettings.SetScriptingBackend(android, ScriptingImplementation.IL2CPP);
         PlayerSettings.SetIl2CppCompilerConfiguration(android, Il2CppCompilerConfiguration.Release);
         PlayerSettings.SetManagedStrippingLevel(android, ManagedStrippingLevel.Medium);
         PlayerSettings.SetIl2CppCodeGeneration(android, Il2CppCodeGeneration.OptimizeSize);
-        PlayerSettings.usePlayerLog = false;
         PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
         PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
         PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.Vulkan });
         PlayerSettings.Android.minSdkVersion = (AndroidSdkVersions)31;
         PlayerSettings.Android.optimizedFramePacing = true;
         PlayerSettings.Android.renderOutsideSafeArea = true;
+#if UNITY_ANDROID
+        var kind = UnityEditor.Android.AndroidPlatformIconKind.Adaptive;
+        var icons = PlayerSettings.GetPlatformIcons(android, kind);
+        if (icons.Length == 0) throw new BuildFailedException("No Android adaptive icon slots available.");
+        var background = Icon("ash_background");
+        var foreground = Icon("vex_foreground");
+        var monochrome = Icon("vanguard_mono");
+        foreach (var icon in icons)
+            icon.SetTextures(new[] { background, foreground, monochrome });
+        PlayerSettings.SetPlatformIcons(android, kind, icons);
+#endif
+    }
+
+    static Texture2D Icon(string name) =>
+        AssetDatabase.LoadAssetAtPath<Texture2D>($"Assets/Game/Icons/{name}.png")
+        ?? throw new BuildFailedException($"Missing launcher icon: {name}");
+
+    static void ConfigureIOS()
+    {
+        var ios = NamedBuildTarget.iOS;
+        var id = Environment.GetEnvironmentVariable("IOS_BUNDLE_ID");
+        PlayerSettings.SetApplicationIdentifier(ios, string.IsNullOrWhiteSpace(id) ? BundleId : id.Trim());
+        PlayerSettings.SetScriptingBackend(ios, ScriptingImplementation.IL2CPP);
+        PlayerSettings.iOS.sdkVersion = iOSSdkVersion.DeviceSDK;
+        PlayerSettings.iOS.targetDevice = iOSTargetDevice.iPhoneOnly;
+        PlayerSettings.iOS.targetOSVersionString = "16.0";
+        PlayerSettings.iOS.appleEnableAutomaticSigning = true;
+        PlayerSettings.iOS.buildNumber = Environment.GetEnvironmentVariable("IOS_BUILD_NUMBER") ?? "1";
+        PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.iOS, false);
+        PlayerSettings.SetGraphicsAPIs(BuildTarget.iOS, new[] { GraphicsDeviceType.Metal });
+    }
+
+    static void ConfigurePlayer(BuildTarget target)
+    {
+        PlayerSettings.companyName = "punchdev";
+        PlayerSettings.productName = "Ashfall Vanguard";
+        ApplyVersioning();
+        PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
+        PlayerSettings.usePlayerLog = false;
         PlayerSettings.colorSpace = ColorSpace.Linear;
         PlayerSettings.SplashScreen.showUnityLogo = false;
         PlayerSettings.gpuSkinning = true;
 
-        var icon = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Game/Icons/app_icon.png");
-        if (icon != null) PlayerSettings.SetIcons(NamedBuildTarget.Unknown, new[] { icon }, IconKind.Any);
+        PlayerSettings.SetIcons(NamedBuildTarget.Unknown, new[] { Icon("vex") }, IconKind.Any);
+        if (target == BuildTarget.Android) ConfigureAndroid();
+        if (target == BuildTarget.iOS) ConfigureIOS();
 
         // Use the top quality level everywhere.
         int top = QualitySettings.names.Length - 1;

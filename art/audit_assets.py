@@ -6,7 +6,7 @@ Fails non-zero if:
    or checkerboard-like high-frequency gray variance on semi-transparent fringes.
 3. Any _b (night rain) stage map is brighter than its base dusk map + 5 luminance.
 4. Any opaque stage/portrait/keyart/map_bg image contains unexpected transparent pixels.
-5. unity/Assets/Game/Icons/app_icon.png is missing or not 512x512.
+5. A launcher icon is missing, incorrectly sized, or has the wrong alpha coverage.
 
 Usage: python art/audit_assets.py
 """
@@ -17,7 +17,13 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 ART_DIR = ROOT / "unity" / "Assets" / "Game" / "Resources" / "Art"
-ICON_PATH = ROOT / "unity" / "Assets" / "Game" / "Icons" / "app_icon.png"
+ICON_DIR = ROOT / "unity" / "Assets" / "Game" / "Icons"
+ICONS = {
+    "vex.png": (1024, "RGB"),
+    "ash_background.png": (864, "RGB"),
+    "vex_foreground.png": (864, "RGBA"),
+    "vanguard_mono.png": (864, "RGBA"),
+}
 
 SPRITE_PREFIXES = ("troop_", "zombie_", "boss_", "crate_", "prop_", "icon_")
 OPAQUE_PREFIXES = ("lane_", "arena_", "hero_", "keyart", "map_bg")
@@ -33,12 +39,23 @@ def main() -> int:
     warnings = []
     lumas = {}
 
-    if not ICON_PATH.exists():
-        errors.append(f"Missing app icon: {ICON_PATH}")
-    else:
-        im = Image.open(ICON_PATH).convert("RGBA")
-        if im.size != (512, 512):
-            errors.append(f"app_icon.png expected 512x512, got {im.size}")
+    for name, (size, mode) in ICONS.items():
+        path = ICON_DIR / name
+        if not path.is_file():
+            errors.append(f"Missing launcher icon: {path}")
+            continue
+        with Image.open(path) as icon:
+            if icon.size != (size, size) or icon.mode != mode:
+                errors.append(f"{name} expected {size}x{size} {mode}, got {icon.size} {icon.mode}")
+            elif mode == "RGBA":
+                alpha = icon.getchannel("A")
+                if alpha.getextrema() != (0, 255):
+                    errors.append(f"{name} needs both transparent and opaque pixels")
+                elif name == "vanguard_mono.png":
+                    # Android guarantees a centered 66 dp circle on a 108 dp canvas.
+                    y, x = np.nonzero(np.asarray(alpha))
+                    if np.hypot(x - size / 2, y - size / 2).max() > size * 33 / 108:
+                        errors.append(f"{name} extends outside the adaptive safe zone")
 
     pngs = sorted(ART_DIR.glob("*.png"))
     if not pngs:
@@ -80,7 +97,7 @@ def main() -> int:
                     f"{stem}.png: night map brighter than dusk base ({lum:.1f} vs {lumas[base]:.1f})"
                 )
 
-    print(f"Audited {len(pngs)} PNGs in Resources/Art + app_icon.png")
+    print(f"Audited {len(pngs)} PNGs in Resources/Art and {len(ICONS)} launcher assets")
     for w in warnings:
         print(f"  WARN: {w}")
     for e in errors:
