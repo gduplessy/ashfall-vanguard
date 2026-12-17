@@ -33,6 +33,8 @@ Full design: [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Quick start
 
+For a Mac agent, follow [ios-build.md](ios-build.md) to build, sign, install and verify the game on an iPhone.
+
 **Prerequisites:** Unity **6000.7.0f1** (Android + Windows modules), .NET **10** SDK, Python **3.10+**. Art generation also needs the Codex CLI.
 
 ```powershell
@@ -52,6 +54,7 @@ dotnet test tools/sim-tests/sim-tests.csproj
 | `dotnet test tools/sim-tests/sim-tests.csproj` | Pure C# sim tests, under 2 s, no Unity needed |
 | `.\tools\preview.ps1` | Builds and opens the portrait Windows preview (drag or WASD to steer) |
 | `.\tools\build-android.ps1` | Builds the APK and installs it over (wireless) adb. `-NoInstall` to skip, `-Release` for a Play Store AAB |
+| `bash tools/build-ios.sh` | Exports an iPhone Xcode project on macOS. See the [iOS setup and test plan](docs/IOS.md). |
 | `dotnet run --project tools/balance` | Campaign balance sweep |
 | `.\tools\preview.ps1 -SkipBuild -Capture <name>` | Replays fixed input traces and records them with ffmpeg |
 | `.\tools\preview.ps1 -SkipBuild -Capture crossing -LaneRoute Mixed -Height 1072` | Records a rescue and a collision in the [18-second lane trace](docs/PLAYTEST.md#roadblock-replays) |
@@ -75,8 +78,8 @@ dotnet test tools/sim-tests/sim-tests.csproj
 unity/Assets/Game/Scripts/
 ├── Sim/        Pure C# 9 rules: defs, campaign, battle models, progression. No UnityEngine.
 ├── Runtime/    Code-first uGUI + 2D: GameBoot → Menu / Map / Formation / Lane / Arena / Report
-└── Editor/     BuildTool (scenes, materials, APK/AAB, shots player), ArtPostprocessor
-tools/          sim-tests · balance · build-android · preview · blind-pair · gauntlet
+└── Editor/     BuildTool (scenes, materials, APK/AAB, iOS export, shots player), ArtPostprocessor
+tools/          sim-tests · balance · build-android · build-ios · preview · blind-pair · gauntlet
 art/            Codex art manifest + processing (trim, key, resize into Resources/Art)
 ```
 
